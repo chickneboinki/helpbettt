@@ -37,8 +37,10 @@ export function parseAsk(ask: string, live = false): AskSpec {
   const leagues = LEAGUE_WORDS.filter(([r]) => r.test(a)).map(([, l]) => l);
   const noOU = /no (over|o\/u|over\s*(\/|or|and)\s*unders?)|not? (any )?over\s*(\/|or|and)\s*unders?|without over|no (straight|regular) (lines|props)/.test(a);
   const noMs = /no milestones?|no alts?/.test(a);
-  const noMl = /no (money ?lines?|mls?|game ?lines)|props? only|only (player )?props|all player props/.test(a);
-  const gameLines = /game ?lines?|money ?lines?|\bmls?\b|to win|winners?/.test(a) && !noMl;
+  const propsOnly = /props? only|only (player )?props|all player props|no game ?lines?/.test(a);
+  const noMl = /no (money ?lines?|mls?)/.test(a) || propsOnly;
+  const gameLines = /game ?lines?/.test(a) && !propsOnly;
+  const moneylinesWanted = /money ?lines?|\bmls?\b|to win|winners?/.test(a) && !noMl;
   const spreadsWanted = /spreads?|\bats\b/.test(a) && !/no spreads?/.test(a);
   const totalsWanted = /(game )?totals?|(over|under)s? on (the )?game|team totals?/.test(a) && !/no totals?/.test(a);
   const msWanted = /milestones?|alts?\b|\d+\+/.test(a) && !noMs;
@@ -49,7 +51,8 @@ export function parseAsk(ask: string, live = false): AskSpec {
   if (onlyMs) kinds = new Set(["milestone"]);
   else {
     const mentioned = new Set<Kind>();
-    if (gameLines) mentioned.add("moneyline");
+    if (gameLines) { mentioned.add("spread"); mentioned.add("total"); if (!noMl) mentioned.add("moneyline"); }
+    if (moneylinesWanted) mentioned.add("moneyline");
     if (spreadsWanted) mentioned.add("spread");
     if (totalsWanted) mentioned.add("total");
     if (msWanted) mentioned.add("milestone");
@@ -58,12 +61,16 @@ export function parseAsk(ask: string, live = false): AskSpec {
   }
   if (noOU) { kinds.delete("prop"); kinds.delete("total"); }
   if (noMs) kinds.delete("milestone");
-  if (noMl) { kinds.delete("moneyline"); kinds.delete("spread"); }
-  if (kinds.size === 0) kinds.add("milestone");
+  if (noMl) kinds.delete("moneyline");
+  if (propsOnly) { kinds.delete("spread"); kinds.delete("total"); }
+  if (/no spreads?/.test(a)) kinds.delete("spread");
+  if (/no totals?/.test(a)) kinds.delete("total");
 
   const required: Kind[] = [];
-  if (gameLines && /(for sure|definitely|must|need|include|with|and) (some |a |the )?(game ?lines?|money ?lines?|mls?)|game ?lines? (for sure|too|as well|aswell)/.test(a)) required.push("moneyline");
-  if (gameLines && kinds.size > 1 && !required.length) required.push("moneyline");
+  if (gameLines) {
+    const requiredLine = kinds.has("spread") ? "spread" : kinds.has("total") ? "total" : kinds.has("moneyline") ? "moneyline" : null;
+    if (requiredLine) required.push(requiredLine);
+  } else if (moneylinesWanted && kinds.has("moneyline")) required.push("moneyline");
 
   const ouExceptions: string[] = [];
   const unless = /(unless|except|but|besides)\s+(?:its |it is |for |on )?([a-z ]{3,30})/.exec(a);
@@ -73,7 +80,7 @@ export function parseAsk(ask: string, live = false): AskSpec {
   const legWord = /\b(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]*(leg|pick|team|man|bet|selection)s?\b/.exec(a);
   const legs = legWord ? Math.min(25, Math.max(1, Number(legWord[1]) || NUM_WORDS[legWord[1] ?? ""] || 0)) || null : null;
   const pct = /(\d{2,3})\s*%/.exec(a);
-  const minHit = pct ? Math.min(100, Number(pct[1])) : /perfect|100 ?percent|every game|never missed|5\/5|10\/10/.test(a) ? 100 : /lock|for sure|safe|high (chance|prob|hit)|likely|confident/.test(a) ? 80 : null;
+  const minHit = pct ? Math.min(100, Number(pct[1])) : /perfect|100 ?percent|every game|never missed|5\/5|10\/10/.test(a) ? 100 : /\blocks?\b|high (chance|probability|prob|hit rate)/.test(a) ? 80 : null;
   const side = /only unders?|unders? only|all unders?|just unders?/.test(a) ? "Under" : /only overs?|overs? only|all overs?/.test(a) ? "Over" : null;
   const markets = MARKET_WORDS.filter(([r]) => r.test(a.replace(/(unless|except|but|besides)\s+[a-z ]{3,30}/, ""))).map(([, m]) => m);
   const quoted = [...ask.matchAll(/"([^"]{2,40})"/g)].map((m) => m[1]!.toLowerCase());
@@ -83,11 +90,12 @@ export function parseAsk(ask: string, live = false): AskSpec {
 
 /** Whether a leg satisfies the parsed ask's hard rules. */
 export function fits(c: EngineLeg, s: AskSpec): boolean {
+  if (s.leagues && !s.leagues.some((league) => league === c.league)) return false;
   const text = `${c.label} ${c.detail} ${c.market ?? ""}`.toLowerCase();
   if (c.kind === "prop" && !s.kinds.has("prop")) return false;
   if (c.kind === "prop" && s.ouExceptions.length && !s.ouExceptions.some((m) => text.includes(m))) return false;
   if (c.kind !== "prop" && !s.kinds.has(c.kind)) return false;
-  if (s.side && c.kind === "prop" && c.side !== s.side) return false;
+  if (s.side && (c.kind === "prop" || c.kind === "total") && c.side !== s.side) return false;
   if (s.markets.length && (c.kind === "prop" || c.kind === "milestone") && !s.markets.some((m) => text.includes(m))) return false;
   if (s.minHit !== null && (c.kind === "prop" || c.kind === "milestone") && c.l5 != null && c.l5 < s.minHit) return false;
   if (s.avoid.some((w) => text.includes(w))) return false;
@@ -140,6 +148,38 @@ export function pickLegs(pool: EngineLeg[], s: AskSpec, target: number | null): 
   return out;
 }
 
+/** Relax only the historical hit-rate preference; never invent or override explicit markets. */
+export function selectLegs<T extends EngineLeg>(pool: T[], spec: AskSpec, target: number | null): { legs: T[]; note: string; spec: AskSpec } {
+  let effective = spec;
+  let legs = pickLegs(pool, spec, target) as T[];
+  let note = "";
+  const wanted = spec.legs ?? 4;
+  if (legs.length < wanted && spec.minHit !== null) {
+    for (const minHit of [Math.max(0, spec.minHit - 20), null]) {
+      const relaxed = { ...spec, minHit };
+      const next = pickLegs(pool, relaxed, target) as T[];
+      if (next.length > legs.length) {
+        legs = next; effective = relaxed;
+        note = `Relaxed the strict ${spec.minHit}% L5 hit-rate filter to select ${legs.length} legs while keeping your league and market preferences.`;
+      }
+      if (legs.length >= wanted) break;
+    }
+  }
+  if (spec.legs && legs.length < spec.legs) note += ` Only ${legs.length} distinct compatible legs are available for your requested ${spec.legs}; no unavailable or conflicting bets were added.`;
+  return { legs, note, spec: effective };
+}
+
+/** American fair reference, not a sportsbook quote. */
+export function fairPrice(prob: number): number {
+  const p = Math.max(0.01, Math.min(0.99, prob));
+  return Math.round(p >= 0.5 ? -100 * p / (1 - p) : 100 * (1 - p) / p);
+}
+
+/** An over must finish strictly above the line, including whole-number lines. */
+export function liveOverChance(avg: number, share: number, line: number, current: number): number {
+  return liveStatChance(avg, share, Math.floor(line - current) + 1);
+}
+
 /** Share of regulation left from period/clock (0–1). */
 export function remainingShare(league: string, period: number | undefined, clock: string | undefined): number {
   const cfg: Record<string, [number, number]> = { nba: [4, 12], ncaab: [2, 20], nfl: [4, 15], ncaaf: [4, 15], nhl: [3, 20], soccer: [2, 45], mlb: [9, 1] };
@@ -147,6 +187,7 @@ export function remainingShare(league: string, period: number | undefined, clock
   if (!period) return 1;
   if (period > periods) return 0.05;
   const [m, sec] = (clock ?? "0:00").split(":").map(Number);
+  if (league === "soccer") return Math.max(0, Math.min(1, 1 - ((m || 0) + (sec || 0) / 60) / 90));
   const left = league === "mlb" ? 0.5 : (m || 0) + (sec || 0) / 60;
   return Math.max(0, Math.min(1, ((periods - period) * mins + left) / (periods * mins)));
 }
@@ -186,6 +227,7 @@ export function explain(s: AskSpec, legs: EngineLeg[], target: number | null): s
   if (avgL5.length) parts.push(`Player legs average ${Math.round(avgL5.reduce((t, l) => t + (l.l5 ?? 0), 0) / avgL5.length)}% over the last 5 games, ranked by hit chance from real ESPN logs and FanDuel prices.`);
   if (legs.some((l) => l.kind === "moneyline")) parts.push("Moneylines are the strongest favorites by model and market win chance.");
   if (s.legs && legs.length < s.legs) parts.push(`Only ${legs.length} legs met every rule.`);
+  if (legs.some((l) => l.flags?.includes("no-log"))) parts.push("Some milestones use sportsbook-implied chance because recent player logs are unavailable; no historical hit rate is claimed.");
   if (legs.some((l) => l.flags?.includes("questionable"))) parts.push("A questionable player is included; check status before betting.");
   parts.push("Chances are estimates, not guarantees.");
   return parts.join(" ");

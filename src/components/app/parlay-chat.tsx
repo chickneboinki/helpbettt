@@ -33,7 +33,7 @@ export function ParlayChat() {
           <div className="flex items-center justify-between border-b px-4 py-3"><p className="flex items-center gap-2 font-display font-black"><Sparkles className="size-4 text-primary" />Parlay AI</p><button onClick={() => setOpen(false)} aria-label="Close parlay builder"><X className="size-4" /></button></div>
           <div className="space-y-2 border-b px-4 py-3">
             <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={liveOnly} onChange={(e) => setLiveOnly(e.target.checked)} />Live games only</label>
-            {liveOnly && <p className="text-xs text-muted-foreground">Only verified in-play prices qualify. If the feed cannot confirm them, no slip is generated.</p>}
+            {liveOnly && <p className="text-xs text-muted-foreground">Live chances use current scores, clocks and player stats. Prices are fair estimates, not live sportsbook quotes; confirm before betting.</p>}
             <DayPicker value={day} onChange={setDay} />
             <div className="no-scrollbar flex gap-2 overflow-x-auto">{LEAGUES.map((l) => <button key={l.id} onClick={() => toggle(l.id)} className={chip(leagues.includes(l.id))}>{l.label}</button>)}</div>
             <label className="flex items-center gap-2 text-xs font-bold">Bet $<input type="number" min={1} value={stake} onChange={(e) => setStake(Math.max(1, Number(e.target.value) || 1))} className="w-20 rounded-md border bg-card px-2 py-1" /></label>

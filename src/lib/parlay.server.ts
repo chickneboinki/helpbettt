@@ -16,7 +16,7 @@ type ContextLeg = ParlayLeg & EngineLeg & { context?: string; playerContext?: st
 import { espnGames } from "./odds.server";
 import { matchingGame, boxStat } from "./live-props";
 import { loadBoxValues } from "./live.server";
-import { parseAsk, pickLegs, explain, remainingShare, liveStatChance, liveWinChance, type EngineLeg } from "./parlay-engine";
+import { parseAsk, selectLegs, explain, remainingShare, liveStatChance, liveOverChance, liveWinChance, fairPrice, type EngineLeg } from "./parlay-engine";
 
 async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[]> {
   const out: ContextLeg[] = [];
@@ -31,8 +31,7 @@ async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[
     for (const game of g?.games ?? []) {
       if (game.status?.state !== "pre" || Date.parse(game.commence) <= Date.now()) continue;
       const ml = game.lines.find((l) => l.ml)?.ml;
-      if (!ml) continue;
-      for (const side of ["home", "away"] as const) {
+      if (ml) for (const side of ["home", "away"] as const) {
         const team = game[side];
         const prob = game.model?.[side] ?? impliedProb(ml[side]);
         out.push({ id: `ml:${game.id}:${side}`, league, kind: "moneyline", label: `${team.name} ML`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: ml[side], prob, context: gameContext(game.away.name, game.home.name) });
@@ -64,7 +63,7 @@ async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[
       const playerContext = `${x.player} (${x.market}) · Player team: ${x.team || (log && "team" in log ? log.team : "unknown")}; injury: ${injury ? `${injury.status}, ${injury.detail}, reported return ${injury.returnDate || "unknown"}` : "not listed on available report (not proof of health)"}; recent dated stats: ${history || "unavailable"}. Gaps alone do not prove an injury return.`;
       if (vals.length < 5) {
         // No usable game log (ESPN miss or rate limit): still offer FanDuel milestones priced by the book alone.
-        for (const a of (x.alts ?? []).filter((r) => impliedProb(r.price) >= 0.6).sort((a, b) => b.line - a.line).slice(0, 3)) {
+        for (const a of (x.alts ?? []).filter((r) => Number.isFinite(r.price) && r.price !== 0)) {
           out.push({ id: `ms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market}`, detail: x.matchup, price: a.price, prob: Math.min(0.97, impliedProb(a.price)), l5: null, l10: null, ...meta, flags: [...flags, "no-log"], context: gameContext(x.away, x.home), playerContext });
         }
         return;
@@ -76,9 +75,9 @@ async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[
         const prob = Math.min(0.95, 0.5 * impliedProb(price) + 0.5 * ((0.4 * (l5 ?? 0) + 0.6 * (l10 ?? l5 ?? 0)) / 100));
         out.push({ id: `pp:${x.id}:${side}`, league, kind: "prop", label: `${x.player} ${side} ${x.line} ${x.market}`, detail: x.matchup, price, prob, l5, l10, ...meta, side, flags, context: gameContext(x.away, x.home), playerContext });
       }
-      // FanDuel alt / milestone rungs (one-way "X+" bets); keep the best few by recent hit rate.
+      // Keep all real sportsbook milestone rungs; selection ranks them later.
       const rungs = (x.alts ?? []).map((a) => ({ ...a, l5: milestoneRate(vals, a.line, 5), l10: milestoneRate(vals, a.line, 10) }))
-        .filter((a) => (a.l5 ?? 0) >= 60).sort((a, b) => b.line - a.line).slice(0, 4);
+        .filter((a) => Number.isFinite(a.price) && a.price !== 0);
       for (const a of rungs) {
         const prob = Math.min(0.97, 0.5 * impliedProb(a.price) + 0.5 * ((0.4 * (a.l5 ?? 0) + 0.6 * (a.l10 ?? a.l5 ?? 0)) / 100));
         out.push({ id: `ms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market}`, detail: x.matchup, price: a.price, prob, l5: a.l5, l10: a.l10, ...meta, flags, context: gameContext(x.away, x.home), playerContext });
@@ -100,15 +99,24 @@ async function liveCandidates(leagues: LeagueId[], day: string): Promise<{ legs:
       const st = g.status!;
       const share = remainingShare(league, st.period, st.clock);
       const detail = `${g.away.abbr} @ ${g.home.abbr} · LIVE ${st.detail}`;
-      games.push(`${g.away.abbr} @ ${g.home.abbr} (${st.detail}, ${st.awayScore ?? 0}-${st.homeScore ?? 0})`);
+      games.push(`${g.away.abbr} @ ${g.home.abbr} (${st.detail}, ${st.awayScore ?? "?"}-${st.homeScore ?? "?"})`);
       const ref = (odds?.games ?? []).find((o) => matchingGame([g], { home: o.home.name, away: o.away.name }));
-      const lead = (st.homeScore ?? 0) - (st.awayScore ?? 0);
+      if (st.homeScore == null || st.awayScore == null || !st.period || (league !== "mlb" && !st.clock)) continue;
+      const lead = st.homeScore - st.awayScore;
       if (lead !== 0) {
         const side = lead > 0 ? "home" : "away";
         const prob = liveWinChance(league, Math.abs(lead), share);
         const pre = ref?.lines.find((l) => l.ml)?.ml?.[side];
-        const price = Math.round(prob >= 0.5 ? -100 * prob / (1 - prob) * 0.95 : 100 * (1 - prob) / prob * 0.95);
-        legs.push({ id: `lml:${g.id}:${side}`, league, kind: "moneyline", label: `${g[side].name} ML (leading by ${Math.abs(lead)})`, detail: `${detail} · est. fair ${price > 0 ? "+" : ""}${price}${pre ? `, pregame ${pre > 0 ? "+" : ""}${pre}` : ""}`, price: Math.min(price, -105), prob });
+        const price = fairPrice(prob);
+        legs.push({ id: `lml:${g.id}:${side}`, league, kind: "moneyline", label: `${g[side].name} ML (leading by ${Math.abs(lead)})`, detail: `${detail} · est. fair ${price > 0 ? "+" : ""}${price}${pre ? `, pregame ${pre > 0 ? "+" : ""}${pre}` : ""}`, price, prob });
+      }
+      const spread = ref?.lines.find((l) => l.spread)?.spread;
+      if (spread) for (const side of ["home", "away"] as const) {
+        const point = spread[side].point;
+        if (point === undefined) continue;
+        const prob = liveWinChance(league, (side === "home" ? lead : -lead) + point, share);
+        if (prob < 0.55) continue;
+        legs.push({ id: `lsp:${g.id}:${side}`, league, kind: "spread", label: `${g[side].name} ${point > 0 ? "+" : ""}${point}`, detail: `${detail} · estimated fair price; confirm live sportsbook odds`, price: fairPrice(prob), prob });
       }
       const tot = ref?.lines.find((l) => l.total)?.total;
       const score = (st.homeScore ?? 0) + (st.awayScore ?? 0);
@@ -116,11 +124,11 @@ async function liveCandidates(leagues: LeagueId[], day: string): Promise<{ legs:
         const pace = score / (1 - share);
         const lambda = pace * share;
         const need = tot.over.point - score;
-        const pOver = need <= 0 ? 0 : liveStatChance(pace, share, need);
-        if (need > 0) for (const side of ["Over", "Under"] as const) {
-          const prob = side === "Over" ? pOver : 1 - pOver;
+        const pOver = liveOverChance(pace, share, tot.over.point, score);
+        if (need >= 0) for (const side of ["Over", "Under"] as const) {
+          const prob = side === "Over" ? pOver : 1 - liveStatChance(pace, share, Math.ceil(need));
           if (prob < 0.55) continue;
-          legs.push({ id: `ltt:${g.id}:${side}`, league, kind: "total", side, label: `${side} ${tot.over.point} total (now ${score}, pace ${Math.round(score + lambda)})`, detail: `${detail} · pregame price; check live odds`, price: side === "Over" ? tot.over.price : tot.under.price, prob });
+          legs.push({ id: `ltt:${g.id}:${side}`, league, kind: "total", side, label: `${side} ${tot.over.point} total (now ${score}, pace ${Math.round(score + lambda)})`, detail: `${detail} · estimated fair price; confirm live sportsbook odds`, price: fairPrice(prob), prob });
         }
       }
       const box = g.espnId ? await loadBoxValues(league, g.espnId).catch(() => null) : null;
@@ -139,14 +147,16 @@ async function liveCandidates(leagues: LeagueId[], day: string): Promise<{ legs:
           if (now >= a.line) continue;
           const prob = liveStatChance(avg, share, a.line - now);
           if (prob < 0.6) continue;
-          legs.push({ id: `lms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market} (has ${now})`, detail: `${detail} · pregame price; check live odds`, price: a.price, prob, l5: milestoneRate(vals, a.line, 5), l10: milestoneRate(vals, a.line, 10), ...meta });
+          legs.push({ id: `lms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market} (has ${now})`, detail: `${detail} · estimated fair price; confirm live sportsbook odds`, price: fairPrice(prob), prob, l5: milestoneRate(vals, a.line, 5), l10: milestoneRate(vals, a.line, 10), ...meta });
         }
         const over = x.books.map((b) => b.over).find((v) => typeof v === "number");
         const under = x.books.map((b) => b.under).find((v) => typeof v === "number");
         if (now <= x.line) {
-          const pOver = liveStatChance(avg, share, x.line - now + 0.5);
-          if (over !== undefined && pOver >= 0.6) legs.push({ id: `lpp:${x.id}:Over`, league, kind: "prop", side: "Over", label: `${x.player} Over ${x.line} ${x.market} (has ${now})`, detail: `${detail} · pregame price; check live odds`, price: over, prob: pOver, l5: hitRate(vals, x.line, "Over", 5), l10: hitRate(vals, x.line, "Over", 10), ...meta });
-          if (under !== undefined && 1 - pOver >= 0.6) legs.push({ id: `lpp:${x.id}:Under`, league, kind: "prop", side: "Under", label: `${x.player} Under ${x.line} ${x.market} (has ${now})`, detail: `${detail} · pregame price; check live odds`, price: under, prob: 1 - pOver, l5: hitRate(vals, x.line, "Under", 5), l10: hitRate(vals, x.line, "Under", 10), ...meta });
+          const pOver = liveOverChance(avg, share, x.line, now);
+          // Whole-number lines may push; do not count a push as an under win.
+          const pUnder = 1 - liveStatChance(avg, share, Math.ceil(x.line - now));
+          if (over !== undefined && pOver >= 0.6) legs.push({ id: `lpp:${x.id}:Over`, league, kind: "prop", side: "Over", label: `${x.player} Over ${x.line} ${x.market} (has ${now})`, detail: `${detail} · estimated fair price; confirm live sportsbook odds`, price: fairPrice(pOver), prob: pOver, l5: hitRate(vals, x.line, "Over", 5), l10: hitRate(vals, x.line, "Over", 10), ...meta });
+          if (under !== undefined && pUnder >= 0.6) legs.push({ id: `lpp:${x.id}:Under`, league, kind: "prop", side: "Under", label: `${x.player} Under ${x.line} ${x.market} (has ${now})`, detail: `${detail} · estimated fair price; confirm live sportsbook odds`, price: fairPrice(pUnder), prob: pUnder, l5: hitRate(vals, x.line, "Under", 5), l10: hitRate(vals, x.line, "Under", 10), ...meta });
         }
       }));
     }
@@ -165,14 +175,15 @@ export async function buildParlay(leagues: LeagueId[], day: string, ask: string,
     const live = await liveCandidates(use, day);
     if (!live.games.length) return { ...empty, note: "No live games right now for those sports. Turn off Live to build a pregame slip." };
     pool = live.legs;
-    liveNote = ` Live games: ${live.games.join("; ")}. Chances use the current score, clock and each player's stats so far vs their per-game average. Prices shown are pregame/fair references — confirm the live odds in your sportsbook before betting.`;
+    liveNote = ` Live games: ${live.games.join("; ")}. Chances use the current score, clock and each player's stats so far vs their per-game average. Prices shown are estimated fair references, not executable live quotes — confirm the live odds in your sportsbook before betting.`;
   } else pool = await candidates(use, day);
-  if (pool.length === 0) return { ...empty, note: spec.live ? `No live legs reached a 60%+ chance.${liveNote}` : "No open games or props for those sports on this day." };
-  const picked = pickLegs(pool, spec, target);
-  if (picked.length === 0) return { ...empty, note: `No bets matched every rule (${explain(spec, [], target)}) Try loosening the rules.` };
+  if (pool.length === 0) return { ...empty, note: spec.live ? `No eligible live legs could be evaluated from the available score, clock and player data.${liveNote}` : "No open games or props for those sports on this day." };
+  const selection = selectLegs(pool, spec, target);
+  const picked = selection.legs;
+  if (picked.length === 0) return { ...empty, note: `No distinct available bets fit your league and market exclusions, even after softening hit-rate preferences. No bets were invented.${selection.note}${liveNote}` };
   const legs: ParlayLeg[] = picked.map((c) => ({ id: c.id, league: c.league, kind: c.kind, label: c.label, detail: c.detail, price: c.price, prob: c.prob, l5: c.l5 ?? null, l10: c.l10 ?? null }));
   const prices = legs.map((l) => l.price);
-  return { legs, note: explain(spec, picked, target) + liveNote, stake, payout: parlayPayout(stake, prices), odds: parlayAmerican(prices), chance: parlayChance(legs.map((l) => l.prob)) };
+  return { legs, note: explain(selection.spec, picked, target) + (selection.note ? ` ${selection.note}` : "") + liveNote, stake, payout: parlayPayout(stake, prices), odds: parlayAmerican(prices), chance: parlayChance(legs.map((l) => l.prob)) };
 }
 
 /** Target American odds from asks like "bet 10 win 100", "+1000" or "pays $150". Null when none. */

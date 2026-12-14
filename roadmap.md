@@ -1,8 +1,7 @@
 # Current work
 
-- [x] Inspect and extract the uploaded Edgeline project without secrets or generated dependency folders.
-- [x] Enable Lovable Cloud for the imported backend integration.
-- [x] Import the application routes, components, provider clients, scripts, relay source, and public assets.
-- [x] Apply the supplied daily snapshots schema to Lovable Cloud.
-- [x] Check the imported home page once and resolve any startup errors.
-- [x] Commit the imported project.
+- [x] Correct conversational parsing and preserve allowed game lines.
+- [x] Keep real milestone rungs available and soften hit-rate preferences with clear notes.
+- [x] Correct live probability/estimated price handling.
+- [x] Run 22 targeted parlay tests and confirm the reported prompt returns six NBA legs in the running app.
+- [x] Confirm the platform check and save changes.
