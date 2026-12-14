@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Architecture
+
+- Keep sportsbook, ESPN, weather, and odds-provider calls in `src/lib/*.server.ts` behind `scraperFetch`; browser code uses server functions so provider access and optional credentials stay server-side.
+- Keep the optional Cloudflare relay self-contained in `relay-worker/`; direct provider access is the default and relay secrets activate it only when needed.
+- The parlay builder is the credit-free rules engine in `src/lib/parlay-engine.ts`; do not add model calls unless the user asks for AI-generated output.

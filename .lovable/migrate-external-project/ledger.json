@@ -1,0 +1,111 @@
+{
+  "source": "code-archive",
+  "project": "Edgeline Picks And Props",
+  "capabilities": [
+    {
+      "capability": "application code and routes",
+      "source": "TanStack Start archive with Games, Props, Trends, Pro, My Picks, Account, game detail and prop detail routes",
+      "outcome": "migrated",
+      "status": "complete",
+      "next_action": "None."
+    },
+    {
+      "capability": "database schema",
+      "source": "Drizzle migration for public.daily_snapshots",
+      "outcome": "migrated_to_lovable_cloud",
+      "status": "complete",
+      "next_action": "None; table, RLS and public SELECT policy were created."
+    },
+    {
+      "capability": "database records",
+      "source": "No record export included",
+      "outcome": "pending_export",
+      "status": "blocked",
+      "next_action": "Request CSV or JSON exports of application tables from the original provider after preview."
+    },
+    {
+      "capability": "authentication identities",
+      "source": "Generated backend integration is present, but the application exposes a guest account page and no sign-in flow",
+      "outcome": "not_detected",
+      "status": "complete",
+      "next_action": "Request an external user export if accounts exist outside the supplied source."
+    },
+    {
+      "capability": "authorization",
+      "source": "Public read policy for daily_snapshots; no user-owned application tables detected",
+      "outcome": "migrated",
+      "status": "complete",
+      "next_action": "None."
+    },
+    {
+      "capability": "uploaded file bytes",
+      "source": "public/favicon.ico and robots.txt",
+      "outcome": "migrated",
+      "status": "complete",
+      "next_action": "None."
+    },
+    {
+      "capability": "sports and odds providers",
+      "source": "Server-side ESPN, FanDuel, DraftKings, Open-Meteo and optional The Odds API clients",
+      "outcome": "preserved",
+      "status": "complete",
+      "next_action": "Direct ESPN/FanDuel data rendered on the home page; other provider paths were not separately exercised."
+    },
+    {
+      "capability": "Cloudflare scraper relay",
+      "source": "relay-worker with allowlisted upstream targets and optional shared-key verification",
+      "outcome": "source_preserved",
+      "status": "pending_external_deployment",
+      "next_action": "Deploy only if direct provider access fails, then add SCRAPER_RELAY_URL and optional SCRAPER_RELAY_KEY through secure secrets."
+    },
+    {
+      "capability": "AI parlay builder",
+      "source": "Credit-free local parlay engine; no active AI Gateway model call detected",
+      "outcome": "preserved",
+      "status": "complete",
+      "next_action": "None; no AI model calls were added or run."
+    },
+    {
+      "capability": "public app endpoints and callbacks",
+      "source": "No app API routes, OAuth callbacks or webhooks detected",
+      "outcome": "not_detected",
+      "status": "complete",
+      "next_action": "None."
+    },
+    {
+      "capability": "schedules",
+      "source": "No scheduled jobs detected; snapshots module explicitly reads live data",
+      "outcome": "not_detected",
+      "status": "complete",
+      "next_action": "None."
+    },
+    {
+      "capability": "secrets",
+      "source": "Optional ODDS_API_KEY, SCRAPER_RELAY_URL, SCRAPER_RELAY_KEY and proxy settings; .env excluded from source import",
+      "outcome": "preserved_by_name",
+      "status": "pending_optional",
+      "next_action": "No optional secret is needed for the verified direct home-page feed; add through secure secrets only if another provider path needs it."
+    },
+    {
+      "capability": "payments",
+      "source": "No payment provider integration detected",
+      "outcome": "not_detected",
+      "status": "complete",
+      "next_action": "None."
+    },
+    {
+      "capability": "cutover",
+      "source": "Blank target project",
+      "outcome": "placeholder_replaced",
+      "status": "complete",
+      "next_action": "None."
+    },
+    {
+      "capability": "verification",
+      "source": "Platform build result and one browser home-page check",
+      "outcome": "verified_quick_check",
+      "status": "complete",
+      "next_action": "None; broad tests were intentionally skipped at the user's request."
+    }
+  ]
+}
