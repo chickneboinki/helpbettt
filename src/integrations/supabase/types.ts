@@ -14,6 +14,34 @@ export type Database = {
   }
   public: {
     Tables: {
+      daily_parlay_pools: {
+        Row: {
+          day: string
+          league: string
+          lease_token: string | null
+          lease_until: string | null
+          pool: NonNullable<Json>
+          updated_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          day: string
+          league: string
+          lease_token?: string | null
+          lease_until?: string | null
+          pool?: NonNullable<Json>
+          updated_at?: string | null
+        }
+        Update: {
+          day?: string
+          league?: string
+          lease_token?: string | null
+          lease_until?: string | null
+          pool?: NonNullable<Json>
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       daily_snapshots: {
         Row: {
           data: NonNullable<Json>
@@ -69,6 +97,17 @@ export type Database = {
       claim_parlay_ai: {
         Args: { p_pause_seconds?: number; p_provider: string }
         Returns: boolean
+      }
+      parlay_pool_cache: {
+        Args: {
+          p_action?: string
+          p_day: string
+          p_league: string
+          p_pool?: Json
+          p_secret: string
+          p_token?: string
+        }
+        Returns: Json
       }
     }
     Enums: {

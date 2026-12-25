@@ -12,7 +12,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
-import { Flame, Goal, Sparkles, Crown, Ticket, User } from "lucide-react";
+import { Flame, Goal, Sparkles, Crown, Ticket, User, Layers } from "lucide-react";
 
 import { ParlayChat } from "@/components/app/parlay-chat";
 import appCss from "../styles.css?url";
@@ -152,6 +152,7 @@ const NAV = [
   { to: "/trends", label: "Trends", icon: Flame },
   { to: "/", label: "Games", icon: Goal },
   { to: "/props", label: "Props", icon: Sparkles },
+  { to: "/parlays", label: "Parlays", icon: Layers },
   { to: "/pro", label: "Pro", icon: Crown },
   { to: "/picks", label: "My picks", icon: Ticket },
 ] as const;
@@ -185,7 +186,7 @@ function TopNav() {
 function BottomNav() {
   const carry = useCarry();
   return (
-    <nav className="fixed inset-x-3 bottom-3 z-40 grid grid-cols-5 rounded-full border bg-card/90 p-1 shadow-card backdrop-blur md:hidden">
+    <nav className="fixed inset-x-3 bottom-3 z-40 grid grid-cols-6 rounded-full border bg-card/90 p-1 shadow-card backdrop-blur md:hidden">
       {NAV.map((n) => (
         <Link key={n.to} to={n.to} search={n.to === "/picks" ? {} : (carry as never)} activeOptions={{ exact: n.to === "/" }}
           className="flex flex-col items-center gap-0.5 rounded-full py-1.5 text-[11px] font-bold text-foreground"

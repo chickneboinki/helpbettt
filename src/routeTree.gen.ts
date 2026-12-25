@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as ParlayRouteImport } from './routes/parlay'
+import { Route as ParlaysRouteImport } from './routes/parlays'
 import { Route as PicksRouteImport } from './routes/picks'
 import { Route as ProRouteImport } from './routes/pro'
 import { Route as TrendsRouteImport } from './routes/trends'
@@ -32,6 +33,11 @@ const AccountRoute = AccountRouteImport.update({
 const ParlayRoute = ParlayRouteImport.update({
   id: '/parlay',
   path: '/parlay',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ParlaysRoute = ParlaysRouteImport.update({
+  id: '/parlays',
+  path: '/parlays',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PicksRoute = PicksRouteImport.update({
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/parlay': typeof ParlayRoute
+  '/parlays': typeof ParlaysRoute
   '/picks': typeof PicksRoute
   '/pro': typeof ProRoute
   '/trends': typeof TrendsRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/parlay': typeof ParlayRoute
+  '/parlays': typeof ParlaysRoute
   '/picks': typeof PicksRoute
   '/pro': typeof ProRoute
   '/trends': typeof TrendsRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/parlay': typeof ParlayRoute
+  '/parlays': typeof ParlaysRoute
   '/picks': typeof PicksRoute
   '/pro': typeof ProRoute
   '/trends': typeof TrendsRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/parlay'
+    | '/parlays'
     | '/picks'
     | '/pro'
     | '/trends'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/parlay'
+    | '/parlays'
     | '/picks'
     | '/pro'
     | '/trends'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/parlay'
+    | '/parlays'
     | '/picks'
     | '/pro'
     | '/trends'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
   ParlayRoute: typeof ParlayRoute
+  ParlaysRoute: typeof ParlaysRoute
   PicksRoute: typeof PicksRoute
   ProRoute: typeof ProRoute
   TrendsRoute: typeof TrendsRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/parlay'
       fullPath: '/parlay'
       preLoaderRoute: typeof ParlayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/parlays': {
+      id: '/parlays'
+      path: '/parlays'
+      fullPath: '/parlays'
+      preLoaderRoute: typeof ParlaysRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/picks': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
   ParlayRoute: ParlayRoute,
+  ParlaysRoute: ParlaysRoute,
   PicksRoute: PicksRoute,
   ProRoute: ProRoute,
   TrendsRoute: TrendsRoute,

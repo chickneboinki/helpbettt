@@ -11,7 +11,7 @@ import { loadParlayContext } from "./parlay-context.server";
 import { playerKey, unavailablePlayer } from "./parlay-context";
 
 const PROPS_PER_LEAGUE = 60;
-type ContextLeg = ParlayLeg & EngineLeg & { context?: string; playerContext?: string };
+export type ContextLeg = ParlayLeg & EngineLeg & { context?: string; playerContext?: string; startsAt?: string; cushion?: number; sampleSize?: number; homeFavorite?: boolean };
 
 
 import { espnGames } from "./odds.server";
@@ -19,11 +19,11 @@ import { matchingGame, boxStat } from "./live-props";
 import { loadBoxValues } from "./live.server";
 import { parseAsk, selectLegs, explain, remainingShare, liveStatChance, liveOverChance, liveWinChance, fairPrice, type EngineLeg } from "./parlay-engine";
 
-async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[]> {
+export async function candidates(leagues: LeagueId[], day: string, daily = false): Promise<ContextLeg[]> {
   const out: ContextLeg[] = [];
   await Promise.all(leagues.map(async (league) => {
     const [g, p, injuries] = await Promise.all([loadGames(league, day).then((games) => withModel(league, games)).catch(() => null), loadProps(league, day).catch(() => null), loadInjuries(league).catch(() => [])]);
-    const context = await loadParlayContext(league, day, g?.live ? g.games : []).catch(() => new Map<string, string>());
+    const context = daily ? new Map<string, string>() : await loadParlayContext(league, day, g?.live ? g.games : []).catch(() => new Map<string, string>());
     const gameContext = (away: string, home: string) => {
       const relevant = injuries.filter((i) => [playerKey(away), playerKey(home)].includes(playerKey(i.team)));
       const injuryText = relevant.length ? relevant.map((i) => `${i.player} (${i.position}) ${i.status}; ${i.detail}; return ${i.returnDate || "unknown"}`).slice(0, 24).join("; ") : "No matching team injuries returned; completeness/health unverified.";
@@ -35,29 +35,32 @@ async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[
       if (ml) for (const side of ["home", "away"] as const) {
         const team = game[side];
         const prob = game.model?.[side] ?? impliedProb(ml[side]);
-        out.push({ id: `ml:${game.id}:${side}`, league, kind: "moneyline", label: `${team.name} ML`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: ml[side], prob, context: gameContext(game.away.name, game.home.name) });
+        out.push({ startsAt: game.commence, homeFavorite: side === "home" && ml[side] < 0, id: `ml:${game.id}:${side}`, league, kind: "moneyline", label: `${team.name} ML`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: ml[side], prob, context: gameContext(game.away.name, game.home.name) });
       }
       const sp = game.lines.find((l) => l.spread)?.spread;
       if (sp) for (const side of ["home", "away"] as const) {
         const other = side === "home" ? "away" : "home";
         const q = impliedProb(sp[side].price), r = impliedProb(sp[other].price);
-        out.push({ id: `sp:${game.id}:${side}`, league, kind: "spread", label: `${game[side].name} ${sp[side].point !== undefined && sp[side].point! > 0 ? "+" : ""}${sp[side].point ?? ""}`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: sp[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
+        out.push({ startsAt: game.commence, id: `sp:${game.id}:${side}`, league, kind: "spread", label: `${game[side].name} ${sp[side].point !== undefined && sp[side].point! > 0 ? "+" : ""}${sp[side].point ?? ""}`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: sp[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
       }
       const tot = game.lines.find((l) => l.total)?.total;
       if (tot) for (const side of ["over", "under"] as const) {
         const q = impliedProb(tot[side].price), r = impliedProb(tot[side === "over" ? "under" : "over"].price);
-        out.push({ id: `tt:${game.id}:${side}`, league, kind: "total", side: side === "over" ? "Over" : "Under", label: `${side === "over" ? "Over" : "Under"} ${tot[side].point ?? ""} total`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: tot[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
+        out.push({ startsAt: game.commence, id: `tt:${game.id}:${side}`, league, kind: "total", side: side === "over" ? "Over" : "Under", label: `${side === "over" ? "Over" : "Under"} ${tot[side].point ?? ""} total`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: tot[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
       }
     }
     const board = await espnGames(league, day).catch(() => null);
     const open = (p?.props ?? []).filter((x) => !x.result && !x.projection && matchingGame(board ?? [], x)?.status?.state === "pre" && Date.parse(x.commence) > Date.now());
-    const props = [...open.filter((x) => x.alts?.length), ...open.filter((x) => !x.alts?.length)].slice(0, PROPS_PER_LEAGUE);
+    const ordered = [...open.filter((x) => x.alts?.length), ...open.filter((x) => !x.alts?.length)];
+    const seen = new Set<string>();
+    const distinct = daily ? ordered.filter((x) => { const key = `${x.player}|${x.marketKey}`; if (seen.has(key)) return false; seen.add(key); return true; }) : ordered;
+    const props = distinct.slice(0, PROPS_PER_LEAGUE);
     // Three player lookups at a time to keep ESPN requests within the worker's connection budget.
     for (let offset = 0; offset < props.length; offset += 3) await Promise.all(props.slice(offset, offset + 3).map(async (x) => {
       const injury = injuries.find((i) => playerKey(i.player) === playerKey(x.player));
       if (injury && unavailablePlayer(injury.status)) return;
       const flags = injury ? ["questionable"] : [];
-      const meta = { player: x.player, market: x.market.toLowerCase() };
+      const meta = { player: x.player, market: x.market.toLowerCase(), startsAt: x.commence };
       const log = x.history?.length ? { games: x.history } : await loadPlayerLog(x.league, x.player, x.marketKey).catch(() => null);
       const vals = (log?.games ?? []).map((v) => v.value);
       const history = (log?.games ?? []).slice(0, 10).map((v) => `${v.date.slice(0, 10)} vs ${v.opp}: ${v.value}`).join("; ");
@@ -74,14 +77,14 @@ async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[
         if (price === undefined) continue;
         const l5 = hitRate(vals, x.line, side, 5), l10 = hitRate(vals, x.line, side, 10);
         const prob = Math.min(0.95, 0.5 * impliedProb(price) + 0.5 * ((0.4 * (l5 ?? 0) + 0.6 * (l10 ?? l5 ?? 0)) / 100));
-        out.push({ id: `pp:${x.id}:${side}`, league, kind: "prop", label: `${x.player} ${side} ${x.line} ${x.market}`, detail: x.matchup, price, prob, l5, l10, ...meta, side, flags, context: gameContext(x.away, x.home), playerContext });
+        out.push({ id: `pp:${x.id}:${side}`, league, kind: "prop", label: `${x.player} ${side} ${x.line} ${x.market}`, detail: x.matchup, price, prob, l5, l10, sampleSize: Math.min(vals.length, 10), cushion: Math.min(...vals.slice(0, 10).map((v) => side === "Over" ? v - x.line : x.line - v)), ...meta, side, flags, context: gameContext(x.away, x.home), playerContext });
       }
       // Keep all real sportsbook milestone rungs; selection ranks them later.
       const rungs = (x.alts ?? []).map((a) => ({ ...a, l5: milestoneRate(vals, a.line, 5), l10: milestoneRate(vals, a.line, 10) }))
         .filter((a) => Number.isFinite(a.price) && a.price !== 0);
       for (const a of rungs) {
         const prob = Math.min(0.97, 0.5 * impliedProb(a.price) + 0.5 * ((0.4 * (a.l5 ?? 0) + 0.6 * (a.l10 ?? a.l5 ?? 0)) / 100));
-        out.push({ id: `ms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market}`, detail: x.matchup, price: a.price, prob, l5: a.l5, l10: a.l10, ...meta, flags, context: gameContext(x.away, x.home), playerContext });
+        out.push({ id: `ms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market}`, detail: x.matchup, price: a.price, prob, l5: a.l5, l10: a.l10, sampleSize: Math.min(vals.length, 10), cushion: Math.min(...vals.slice(0, 10).map((v) => v - a.line)), ...meta, flags, context: gameContext(x.away, x.home), playerContext });
       }
     }));
   }));
