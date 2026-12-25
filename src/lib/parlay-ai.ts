@@ -9,6 +9,26 @@ export type AiDependencies = {
   run: (provider: ParlayProvider, input: string) => Promise<string>;
 };
 
+/** Prefer unused players without relaxing history or losing count, required kinds or achievable payout. */
+export function diversifyParlay<T extends EngineLeg>(pool: T[], spec: AskSpec, target: number | null, recentIds: string[], recentPlayers: string[]) {
+  const baseline = selectLegs(pool, spec, target);
+  const players = new Set(recentPlayers.map((name) => name.toLowerCase()));
+  const ids = new Set(recentIds);
+  const repeated = (leg: T) => ids.has(leg.id) || (!!leg.player && players.has(leg.player.toLowerCase()));
+  const named = (leg: T) => spec.names.some((name) => `${leg.label} ${leg.detail}`.toLowerCase().includes(name));
+  const freshPool = pool.filter((leg) => !repeated(leg) || named(leg));
+  const fresh = selectLegs(freshPool, baseline.spec, target);
+  const payout = (legs: T[]) => legs.reduce((n, l) => n * (l.price > 0 ? 1 + l.price / 100 : 1 + 100 / -l.price), 1);
+  const goal = target ? 1 + target / 100 : 0;
+  const usable = fresh.legs.length === baseline.legs.length && fresh.spec.minHit === baseline.spec.minHit &&
+    spec.required.every((kind) => fresh.legs.some((leg) => leg.kind === kind)) &&
+    (!goal || payout(baseline.legs) < goal || payout(fresh.legs) >= goal);
+  const selection = usable ? { ...fresh, note: baseline.note } : baseline;
+  const overlap = selection.legs.filter(repeated).length;
+  return { selection, pool: usable ? freshPool : pool, note: recentIds.length || recentPlayers.length ?
+    overlap ? ` ${overlap} selections reuse recent players/bets to preserve your requested picks, count, history or payout; slips share risk.` : ' Different players/bets from your recent chat slips selected.' : '' };
+}
+
 /** Model output may only nominate known, compatible IDs; the rules engine stays authoritative. */
 export function validateAiLegs<T extends EngineLeg>(text: string, pool: T[], spec: AskSpec, target: number | null, baseline: T[]): T[] | null {
   try {

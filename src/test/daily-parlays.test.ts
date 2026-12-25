@@ -14,20 +14,25 @@ describe('daily credit-free parlay board',()=>{
   it('filters unavailable players and supports home favorite moneylines',()=>expect(eligibleDailyLegs([leg(0,{flags:['questionable']}),leg(1,{kind:'moneyline',homeFavorite:false}),leg(2,{kind:'moneyline',homeFavorite:true})],{...DEFAULT_FILTERS,homeOnly:true},now).map(l=>l.id)).toEqual(['leg-2']));
   it('generates many distinct payout tiers without repeating a player within a slip',()=>{
     const cards=generateDailyCards(pool,DEFAULT_FILTERS,false,false,now);
-    expect(cards.length).toBeGreaterThanOrEqual(10);
+    expect(cards).toHaveLength(20);
+    expect(new Set(cards.map(c=>c.legs.map(l=>l.id).sort().join('|'))).size).toBe(20);
     expect(new Set(cards.map(c=>c.tier)).size).toBe(5);
     for(const card of cards) {expect(new Set(card.legs.map(l=>l.id)).size).toBe(card.legs.length);expect(card.source).toBe('rules');expect(card.stake).toBe(10);}
     expect(cards[0]!.legs.map(l=>l.id).some(id=>cards[1]!.legs.some(l=>l.id===id))).toBe(false);
   });
   it('mixed cards contain at least two sports and never fake a mixed card',()=>{
     const cards=generateDailyCards(pool,DEFAULT_FILTERS,true,false,now);
-    expect(cards.length).toBeGreaterThan(0);for(const c of cards)expect(new Set(c.legs.map(l=>l.league)).size).toBeGreaterThanOrEqual(2);
+    expect(cards).toHaveLength(20);for(const c of cards)expect(new Set(c.legs.map(l=>l.league)).size).toBeGreaterThanOrEqual(2);
     expect(generateDailyCards(pool.filter(l=>l.league==='nba'),DEFAULT_FILTERS,true,false,now)).toEqual([]);
   });
   it('honors exact custom leg counts or returns no slip',()=>{
     const cards=generateDailyCards(pool,{...DEFAULT_FILTERS,legs:4},false,true,now);
-    expect(cards.length).toBeGreaterThan(0);for(const c of cards)expect(c.legs).toHaveLength(4);
+    expect(cards).toHaveLength(20);for(const c of cards)expect(c.legs).toHaveLength(4);
     expect(generateDailyCards(pool.slice(0,2),{...DEFAULT_FILTERS,legs:4},false,true,now)).toEqual([]);
+  });
+  it('generates twenty single-sport slips without other sports leaking in',()=>{
+    const cards=generateDailyCards(pool.map(l=>({...l,league:'nba'})),{...DEFAULT_FILTERS,sports:['nba']},false,false,now);
+    expect(cards).toHaveLength(20);for(const c of cards)expect(c.legs.every(l=>l.league==='nba')).toBe(true);
   });
   it('uses real higher rungs to meet a payout when available',()=>{
     const rungs=[leg(0,{price:-1600}),leg(1,{price:-1600}),leg(0,{id:'upgrade-0',price:-110}),leg(1,{id:'upgrade-1',price:-110})];

@@ -22,8 +22,8 @@ export function ParlayChat() {
   const [stake, setStake] = useState(10);
   const [chat, setChat] = useState<{ ask: string; res: ParlayResult }[]>([]);
   const fn = useServerFn(makeParlay);
-  const m = useMutation({ mutationFn: (v: { ask: string; leagues: LeagueId[]; day: string; stake: number; liveOnly: boolean; aiEnabled: boolean }) => fn({ data: v }), onSuccess: (res, v) => setChat((c) => [...c, { ask: v.ask, res }]) });
-  const send = (text: string) => { const t = text.trim(); if (!t || m.isPending || leagues.length === 0) return; setAsk(""); m.mutate({ leagues, day, ask: t, stake, liveOnly, aiEnabled }); };
+  const m = useMutation({ mutationFn: (v: { ask: string; leagues: LeagueId[]; day: string; stake: number; liveOnly: boolean; aiEnabled: boolean; recentIds: string[]; recentPlayers: string[] }) => fn({ data: v }), onSuccess: (res, v) => setChat((c) => [...c, { ask: v.ask, res }]) });
+  const send = (text: string) => { const t = text.trim(); if (!t || m.isPending || leagues.length === 0) return; setAsk(""); const recent = chat.slice(-5).flatMap((c) => c.res.legs); m.mutate({ leagues, day, ask: t, stake, liveOnly, aiEnabled, recentIds: [...new Set(recent.map((l) => l.id))].slice(0,125), recentPlayers: [...new Set(recent.flatMap((l) => l.player ? [l.player] : []))].slice(0,125) }); };
   const toggle = (l: LeagueId) => setLeagues((x) => (x.includes(l) ? x.filter((y) => y !== l) : [...x, l]));
   const chip = (on: boolean) => `shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${on ? "border-primary bg-primary text-primary-foreground" : ""}`;
   return (
@@ -35,6 +35,7 @@ export function ParlayChat() {
           <div className="space-y-2 border-b px-4 py-3">
             <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={aiEnabled} onChange={(e) => setAiEnabled(e.target.checked)} />Use AI review</label>
             <p className="text-xs text-muted-foreground">{aiEnabled ? "Lovable AI → OpenRouter → free backup. Maximum 8 calls per provider daily across this app; short responses, no automatic retries." : "Free rules mode — no AI credits used."}</p>
+            <p className="text-xs text-muted-foreground">Prefers different players from your last 5 chat slips when compatible. Named requests stay respected; unavoidable repeats are disclosed.</p>
             <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={liveOnly} onChange={(e) => setLiveOnly(e.target.checked)} />Live games only</label>
             {liveOnly && <p className="text-xs text-muted-foreground">Live chances use current scores, clocks and player stats. Prices are fair estimates, not live sportsbook quotes; confirm before betting.</p>}
             <DayPicker value={day} onChange={setDay} />

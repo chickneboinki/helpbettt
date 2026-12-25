@@ -35,10 +35,12 @@ export function generateDailyCards(pool: DailyLeg[], filters: BoardFilters, mixe
     { tier: 'Higher payout', profit: 100, minProb: .68 }, { tier: 'Longshot', profit: 300, minProb: .60 },
     { tier: 'Big longshot', profit: 1000, minProb: .55 },
   ];
-  for (const recipe of recipes) for (let variant = 0; variant < 3; variant++) {
+  for (const recipe of recipes) for (let variant = 0; variant < (custom ? 80 : 20); variant++) {
+    if (cards.filter((c) => c.tier === recipe.tier).length >= (custom ? 20 : 4)) break;
+    const rotation = new Map(eligible.map((l, i) => [l.id, (i + variant * 7) % Math.max(1, eligible.length)]));
     const ranked = eligible.filter((l) => l.prob >= recipe.minProb).sort((a, b) => {
       const rank = (l: DailyLeg) => l.prob + Math.min(.04, Math.max(0, l.cushion ?? 0) * .003) + (l.homeFavorite ? .01 : 0) - (used.get(identity(l)) ?? 0) * .035;
-      return rank(b) - rank(a) || a.id.localeCompare(b.id);
+      return rank(b) - rank(a) || (rotation.get(a.id) ?? 0) - (rotation.get(b.id) ?? 0) || a.id.localeCompare(b.id);
     });
     const chosen: DailyLeg[] = [];
     const identities = new Set<string>();

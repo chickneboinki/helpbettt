@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { chooseAiLegs, ProviderUnavailable, validateAiLegs } from "@/lib/parlay-ai";
+import { chooseAiLegs, diversifyParlay, ProviderUnavailable, validateAiLegs } from "@/lib/parlay-ai";
 import { parseAsk, type EngineLeg } from "@/lib/parlay-engine";
 const spec = parseAsk("2 legs NBA milestones only, no wembanyama");
 const leg = (id: string, overrides: Partial<EngineLeg> = {}): EngineLeg => ({ id, league: "nba", kind: "milestone", label: `${id} 10+ points`, detail: id, player: id, market: "point", price: -300, prob: 0.8, l5: 100, l10: 90, ...overrides });
@@ -7,6 +7,34 @@ const baseline = [leg("a"), leg("b")];
 const pool = [...baseline, leg("c")];
 const answer = JSON.stringify({ ids: ["a", "c"] });
 describe("bounded parlay AI fallback", () => {
+  it('avoids recent players across alternate markets for both AI providers and backup', async()=>{
+    const available=[...baseline,leg('a-rebounds',{player:'a',market:'rebounds'}),leg('c'),leg('d')];
+    const diversified=diversifyParlay(available,spec,null,['a','b'],['A','b']);
+    expect(diversified.selection.legs.map(l=>l.player)).toEqual(['c','d']);
+    expect(diversified.pool.some(l=>l.player==='a')).toBe(false);
+    expect(validateAiLegs('{"ids":["a","c"]}',diversified.pool,spec,null,diversified.selection.legs)).toBeNull();
+    const run=vi.fn();
+    const result=await chooseAiLegs(diversified.pool,spec,null,diversified.selection.legs,'data',{claim:async()=>false,run});
+    expect(result.legs.map(l=>l.player)).toEqual(['c','d']);expect(run).not.toHaveBeenCalled();
+  });
+  it('discloses limited-slate reuse without losing count or overriding exclusions',()=>{
+    const result=diversifyParlay(pool,spec,null,['a','b'],['a','b']);
+    expect(result.selection.legs).toHaveLength(2);expect(result.note).toContain('reuse');
+    expect(result.selection.legs.some(l=>l.label.includes('Wembanyama'))).toBe(false);
+  });
+  it('does not weaken history or sacrifice an achievable payout for fresh players',()=>{
+    const high=[...baseline,leg('c',{price:-2000}),leg('d',{price:-2000})];
+    const result=diversifyParlay(high,spec,70,['a','b'],['a','b']);
+    expect(result.selection.legs.map(l=>l.id)).toEqual(['a','b']);
+    const strict=parseAsk('2 legs NBA milestones only, 100%+ L5 hit rate');
+    const history=diversifyParlay([...baseline,leg('c',{l5:50}),leg('d',{l5:50})],strict,null,['a','b'],['a','b']);
+    expect(history.selection.legs.map(l=>l.id)).toEqual(['a','b']);
+  });
+  it('preserves explicitly requested players even when recently selected',()=>{
+    const named={...spec,names:['a 10+']};
+    const result=diversifyParlay([...pool,leg('d')],named,null,['a'],['a']);
+    expect(result.selection.legs.some(l=>l.id==='a')).toBe(true);
+  });
   it("uses Lovable first without spending on OpenRouter", async () => {
     const run = vi.fn().mockResolvedValue(answer);
     const result = await chooseAiLegs(pool, spec, null, baseline, "same data", { claim: async () => true, run });

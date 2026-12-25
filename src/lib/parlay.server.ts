@@ -17,7 +17,7 @@ export type ContextLeg = ParlayLeg & EngineLeg & { context?: string; playerConte
 import { espnGames } from "./odds.server";
 import { matchingGame, boxStat } from "./live-props";
 import { loadBoxValues } from "./live.server";
-import { parseAsk, selectLegs, explain, remainingShare, liveStatChance, liveOverChance, liveWinChance, fairPrice, type EngineLeg } from "./parlay-engine";
+import { parseAsk, explain, remainingShare, liveStatChance, liveOverChance, liveWinChance, fairPrice, type EngineLeg } from "./parlay-engine";
 
 export async function candidates(leagues: LeagueId[], day: string, daily = false): Promise<ContextLeg[]> {
   const out: ContextLeg[] = [];
@@ -168,7 +168,7 @@ async function liveCandidates(leagues: LeagueId[], day: string): Promise<{ legs:
   return { legs, games };
 }
 
-export async function buildParlay(leagues: LeagueId[], day: string, ask: string, stake: number, liveOnly = false, aiEnabled = false): Promise<ParlayResult> {
+export async function buildParlay(leagues: LeagueId[], day: string, ask: string, stake: number, liveOnly = false, aiEnabled = false, recentIds: string[] = [], recentPlayers: string[] = []): Promise<ParlayResult> {
   const spec = parseAsk(ask, liveOnly);
   const use = spec.leagues ?? leagues;
   const target = targetOdds(ask, stake);
@@ -182,19 +182,24 @@ export async function buildParlay(leagues: LeagueId[], day: string, ask: string,
     liveNote = ` Live games: ${live.games.join("; ")}. Chances use the current score, clock and each player's stats so far vs their per-game average. Prices shown are estimated fair references, not executable live quotes — confirm the live odds in your sportsbook before betting.`;
   } else pool = await candidates(use, day);
   if (pool.length === 0) return { ...empty, note: spec.live ? `No eligible live legs could be evaluated from the available score, clock and player data.${liveNote}` : "No open games or props for those sports on this day." };
-  const selection = selectLegs(pool, spec, target);
+  const { diversifyParlay } = await import('./parlay-ai');
+  const diversity = diversifyParlay(pool, spec, target, recentIds, recentPlayers);
+  const selection = diversity.selection;
   let picked = selection.legs;
   let source: "lovable" | "openrouter" | "rules" = "rules";
   if (picked.length === 0) return { ...empty, note: `No distinct available bets fit your league and market exclusions, even after softening hit-rate preferences. No bets were invented.${selection.note}${liveNote}` };
   if (aiEnabled) {
-    const reviewed = await aiParlaySelection(pool, selection.spec, target, picked, ask, day).catch(() => ({ legs: picked, source: "rules" as const }));
+    const reviewed = await aiParlaySelection(diversity.pool, selection.spec, target, picked, ask, day).catch(() => ({ legs: picked, source: "rules" as const }));
     picked = reviewed.legs;
     source = reviewed.source;
   }
   const sourceNote = aiEnabled ? ` ${source === "lovable" ? "Lovable AI reviewed the available data." : source === "openrouter" ? "OpenRouter reviewed the same available data." : "Free rules backup used: AI unavailable, limited, or output failed validation."}` : " Free rules mode.";
-  const legs: ParlayLeg[] = picked.map((c) => ({ id: c.id, league: c.league, kind: c.kind, label: c.label, detail: c.detail, price: c.price, prob: c.prob, l5: c.l5 ?? null, l10: c.l10 ?? null }));
+  const legs: ParlayLeg[] = picked.map((c) => ({ id: c.id, league: c.league, kind: c.kind, label: c.label, detail: c.detail, price: c.price, prob: c.prob, ...(c.player ? { player: c.player } : {}), l5: c.l5 ?? null, l10: c.l10 ?? null }));
   const prices = legs.map((l) => l.price);
-  return { source, legs, note: explain(selection.spec, picked, target) + (selection.note ? ` ${selection.note}` : "") + liveNote + sourceNote, stake, payout: parlayPayout(stake, prices), odds: parlayAmerican(prices), chance: parlayChance(legs.map((l) => l.prob)) };
+  const recent = new Set(recentPlayers.map((name)=>name.toLowerCase()));
+  const overlap = picked.filter((l)=>recentIds.includes(l.id) || (!!l.player && recent.has(l.player.toLowerCase()))).length;
+  const diversityNote = recentIds.length || recentPlayers.length ? overlap ? ` ${overlap} selections reuse recent players/bets to preserve requested picks, count, history or payout; slips share risk.` : ' Different players/bets from your recent chat slips selected.' : '';
+  return { source, legs, note: explain(selection.spec, picked, target) + (selection.note ? ` ${selection.note}` : "") + liveNote + sourceNote + diversityNote, stake, payout: parlayPayout(stake, prices), odds: parlayAmerican(prices), chance: parlayChance(legs.map((l) => l.prob)) };
 }
 
 /** Target American odds from asks like "bet 10 win 100", "+1000" or "pays $150". Null when none. */
