@@ -34,6 +34,11 @@ describe('daily credit-free parlay board',()=>{
     const cards=generateDailyCards(pool.map(l=>({...l,league:'nba'})),{...DEFAULT_FILTERS,sports:['nba']},false,false,now);
     expect(cards).toHaveLength(20);for(const c of cards)expect(c.legs.every(l=>l.league==='nba')).toBe(true);
   });
+  it('finds unique alternatives when unequal probabilities converge on one ranking',()=>{
+    const varied=pool.map((l,i)=>({...l,prob:.9-i*.001}));
+    const cards=generateDailyCards(varied,DEFAULT_FILTERS,false,false,now);
+    expect(cards).toHaveLength(20);expect(new Set(cards.map(c=>c.legs.map(l=>l.id).sort().join('|'))).size).toBe(20);
+  });
   it('uses real higher rungs to meet a payout when available',()=>{
     const rungs=[leg(0,{price:-1600}),leg(1,{price:-1600}),leg(0,{id:'upgrade-0',price:-110}),leg(1,{id:'upgrade-1',price:-110})];
     const cards=generateDailyCards(rungs,{...DEFAULT_FILTERS,profit:25,legs:2},false,true,now);

@@ -84,7 +84,29 @@ export function generateDailyCards(pool: DailyLeg[], filters: BoardFilters, mixe
       const remaining = chosen.filter((l) => l !== leg);
       if (remaining.length >= 2 && (!mixed || new Set(remaining.map((l) => l.league)).size >= 2) && remaining.reduce((n,l) => n * decimal(l), filters.stake) >= filters.stake + recipe.profit) chosen.splice(chosen.indexOf(leg),1);
     }
-    const signature = chosen.map((l) => l.id).sort().join('|');
+    let signature = chosen.map((l) => l.id).sort().join('|');
+    // A stable ranking can converge on the same slip. Try one real compatible
+    // replacement instead of repeatedly returning that identical combination.
+    if (signatures.has(signature)) {
+      const metTarget = parlayPayout(filters.stake, chosen.map((l) => l.price)) >= filters.stake + recipe.profit;
+      let replacement: { index: number; leg: DailyLeg; signature: string; cost: number } | undefined;
+      for (let index = 0; index < chosen.length; index++) {
+        const old = chosen[index]!;
+        const others = chosen.filter((_, i) => i !== index);
+        for (const candidate of ranked) {
+          if (others.some((l) => identity(l) === identity(candidate))) continue;
+          if (others.filter((l) => l.league === candidate.league && l.detail === candidate.detail).length >= 3) continue;
+          const alternative = [...others, candidate];
+          if (mixed && new Set(alternative.map((l) => l.league)).size < 2) continue;
+          if (metTarget && parlayPayout(filters.stake, alternative.map((l) => l.price)) < filters.stake + recipe.profit) continue;
+          const next = alternative.map((l) => l.id).sort().join('|');
+          if (signatures.has(next)) continue;
+          const cost = old.prob - candidate.prob + (used.get(identity(candidate)) ?? 0) * .035;
+          if (!replacement || cost < replacement.cost) replacement = { index, leg: candidate, signature: next, cost };
+        }
+      }
+      if (replacement) { chosen[replacement.index] = replacement.leg; signature = replacement.signature; }
+    }
     if (signatures.has(signature)) continue;
     signatures.add(signature);
     const overlap = chosen.filter((l) => (used.get(identity(l)) ?? 0) > 0).length;
