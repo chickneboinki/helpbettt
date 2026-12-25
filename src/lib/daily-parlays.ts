@@ -111,7 +111,7 @@ export function generateDailyCards(pool: DailyLeg[], filters: BoardFilters, mixe
     signatures.add(signature);
     const overlap = chosen.filter((l) => (used.get(identity(l)) ?? 0) > 0).length;
     chosen.forEach((l) => used.set(identity(l), (used.get(identity(l)) ?? 0) + 1));
-    const legs = chosen.map((l) => ({ id:l.id,league:l.league,kind:l.kind,label:l.label,detail:l.detail,price:l.price,prob:l.prob,l5:l.l5 ?? null,l10:l.l10 ?? null }));
+    const legs = chosen.map((l) => ({ ...l, l5:l.l5 ?? null,l10:l.l10 ?? null }));
     const payout = parlayPayout(filters.stake, legs.map((l) => l.price));
     cards.push({ id: `${recipe.tier}-${variant}-${cards.length}`, tier:recipe.tier, targetProfit:recipe.profit, targetMet:payout >= filters.stake + recipe.profit,
       startsAt:chosen.map((l) => l.startsAt!).sort()[0]!, overlap, source:'rules', legs, stake:filters.stake,payout,odds:parlayAmerican(legs.map((l)=>l.price)),chance:parlayChance(legs.map((l)=>l.prob)),

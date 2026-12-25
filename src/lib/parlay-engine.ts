@@ -1,8 +1,9 @@
+import type { TrackingFields } from './parlay-tracking';
 // Pure, credit-free betting engine: reads a plain-English ask and picks legs from the candidate pool.
 import type { LeagueId } from "./sports";
 
 export type Kind = "prop" | "milestone" | "moneyline" | "spread" | "total";
-export type EngineLeg = { id: string; league: string; kind: Kind; label: string; detail: string; price: number; prob: number; l5?: number | null; l10?: number | null; market?: string; player?: string; side?: "Over" | "Under"; flags?: string[] };
+export type EngineLeg = TrackingFields & { id: string; league: string; kind: Kind; label: string; detail: string; price: number; prob: number; l5?: number | null; l10?: number | null; market?: string; player?: string; side?: "Over" | "Under"; flags?: string[] };
 
 export type AskSpec = {
   leagues: LeagueId[] | null;

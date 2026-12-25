@@ -39,3 +39,5 @@ use the editor.
 - Live parlay prices are fair probability-derived estimates, labeled separately from sportsbook quotes; unknown score or clock data must not be treated as zero.
 
 - The daily parlay board uses pure deterministic recipes and a credential-protected Lovable Cloud candidate cache; refresh leases bound provider requests across visitors, and custom filters never call AI.
+
+- Preserve generated daily cards as immutable date/filter-keyed Lovable Cloud snapshots; protect tracking-cache writes with the board secret and refresh leases so game starts never erase slips and visitors share provider updates.

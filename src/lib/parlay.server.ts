@@ -35,18 +35,18 @@ export async function candidates(leagues: LeagueId[], day: string, daily = false
       if (ml) for (const side of ["home", "away"] as const) {
         const team = game[side];
         const prob = game.model?.[side] ?? impliedProb(ml[side]);
-        out.push({ startsAt: game.commence, homeFavorite: side === "home" && ml[side] < 0, id: `ml:${game.id}:${side}`, league, kind: "moneyline", label: `${team.name} ML`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: ml[side], prob, context: gameContext(game.away.name, game.home.name) });
+        out.push({ gameId: game.espnId ?? game.id, gameHome: game.home.name, gameAway: game.away.name, startsAt: game.commence, teamSide: side, homeFavorite: side === "home" && ml[side] < 0, id: `ml:${game.id}:${side}`, league, kind: "moneyline", label: `${team.name} ML`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: ml[side], prob, context: gameContext(game.away.name, game.home.name) });
       }
       const sp = game.lines.find((l) => l.spread)?.spread;
       if (sp) for (const side of ["home", "away"] as const) {
         const other = side === "home" ? "away" : "home";
         const q = impliedProb(sp[side].price), r = impliedProb(sp[other].price);
-        out.push({ startsAt: game.commence, id: `sp:${game.id}:${side}`, league, kind: "spread", label: `${game[side].name} ${sp[side].point !== undefined && sp[side].point! > 0 ? "+" : ""}${sp[side].point ?? ""}`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: sp[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
+        out.push({ gameId: game.espnId ?? game.id, gameHome: game.home.name, gameAway: game.away.name, startsAt: game.commence, teamSide: side, ...(sp[side].point == null ? {} : { line: sp[side].point }), id: `sp:${game.id}:${side}`, league, kind: "spread", label: `${game[side].name} ${sp[side].point !== undefined && sp[side].point! > 0 ? "+" : ""}${sp[side].point ?? ""}`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: sp[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
       }
       const tot = game.lines.find((l) => l.total)?.total;
       if (tot) for (const side of ["over", "under"] as const) {
         const q = impliedProb(tot[side].price), r = impliedProb(tot[side === "over" ? "under" : "over"].price);
-        out.push({ startsAt: game.commence, id: `tt:${game.id}:${side}`, league, kind: "total", side: side === "over" ? "Over" : "Under", label: `${side === "over" ? "Over" : "Under"} ${tot[side].point ?? ""} total`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: tot[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
+        out.push({ gameId: game.espnId ?? game.id, gameHome: game.home.name, gameAway: game.away.name, startsAt: game.commence, ...(tot[side].point == null ? {} : { line: tot[side].point }), id: `tt:${game.id}:${side}`, league, kind: "total", side: side === "over" ? "Over" : "Under", label: `${side === "over" ? "Over" : "Under"} ${tot[side].point ?? ""} total`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: tot[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
       }
     }
     const board = await espnGames(league, day).catch(() => null);
@@ -60,7 +60,7 @@ export async function candidates(leagues: LeagueId[], day: string, daily = false
       const injury = injuries.find((i) => playerKey(i.player) === playerKey(x.player));
       if (injury && unavailablePlayer(injury.status)) return;
       const flags = injury ? ["questionable"] : [];
-      const meta = { player: x.player, market: x.market.toLowerCase(), startsAt: x.commence };
+      const meta = { player: x.player, market: x.market.toLowerCase(), marketKey: x.marketKey, gameHome: x.home, gameAway: x.away, startsAt: x.commence };
       const log = x.history?.length ? { games: x.history } : await loadPlayerLog(x.league, x.player, x.marketKey).catch(() => null);
       const vals = (log?.games ?? []).map((v) => v.value);
       const history = (log?.games ?? []).slice(0, 10).map((v) => `${v.date.slice(0, 10)} vs ${v.opp}: ${v.value}`).join("; ");
@@ -68,7 +68,7 @@ export async function candidates(leagues: LeagueId[], day: string, daily = false
       if (vals.length < 5) {
         // No usable game log (ESPN miss or rate limit): still offer FanDuel milestones priced by the book alone.
         for (const a of (x.alts ?? []).filter((r) => Number.isFinite(r.price) && r.price !== 0)) {
-          out.push({ id: `ms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market}`, detail: x.matchup, price: a.price, prob: Math.min(0.97, impliedProb(a.price)), l5: null, l10: null, ...meta, flags: [...flags, "no-log"], context: gameContext(x.away, x.home), playerContext });
+          out.push({ line: a.line, id: `ms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market}`, detail: x.matchup, price: a.price, prob: Math.min(0.97, impliedProb(a.price)), l5: null, l10: null, ...meta, flags: [...flags, "no-log"], context: gameContext(x.away, x.home), playerContext });
         }
         return;
       }
@@ -77,14 +77,14 @@ export async function candidates(leagues: LeagueId[], day: string, daily = false
         if (price === undefined) continue;
         const l5 = hitRate(vals, x.line, side, 5), l10 = hitRate(vals, x.line, side, 10);
         const prob = Math.min(0.95, 0.5 * impliedProb(price) + 0.5 * ((0.4 * (l5 ?? 0) + 0.6 * (l10 ?? l5 ?? 0)) / 100));
-        out.push({ id: `pp:${x.id}:${side}`, league, kind: "prop", label: `${x.player} ${side} ${x.line} ${x.market}`, detail: x.matchup, price, prob, l5, l10, sampleSize: Math.min(vals.length, 10), cushion: Math.min(...vals.slice(0, 10).map((v) => side === "Over" ? v - x.line : x.line - v)), ...meta, side, flags, context: gameContext(x.away, x.home), playerContext });
+        out.push({ line: x.line, id: `pp:${x.id}:${side}`, league, kind: "prop", label: `${x.player} ${side} ${x.line} ${x.market}`, detail: x.matchup, price, prob, l5, l10, sampleSize: Math.min(vals.length, 10), cushion: Math.min(...vals.slice(0, 10).map((v) => side === "Over" ? v - x.line : x.line - v)), ...meta, side, flags, context: gameContext(x.away, x.home), playerContext });
       }
       // Keep all real sportsbook milestone rungs; selection ranks them later.
       const rungs = (x.alts ?? []).map((a) => ({ ...a, l5: milestoneRate(vals, a.line, 5), l10: milestoneRate(vals, a.line, 10) }))
         .filter((a) => Number.isFinite(a.price) && a.price !== 0);
       for (const a of rungs) {
         const prob = Math.min(0.97, 0.5 * impliedProb(a.price) + 0.5 * ((0.4 * (a.l5 ?? 0) + 0.6 * (a.l10 ?? a.l5 ?? 0)) / 100));
-        out.push({ id: `ms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market}`, detail: x.matchup, price: a.price, prob, l5: a.l5, l10: a.l10, sampleSize: Math.min(vals.length, 10), cushion: Math.min(...vals.slice(0, 10).map((v) => v - a.line)), ...meta, flags, context: gameContext(x.away, x.home), playerContext });
+        out.push({ line: a.line, id: `ms:${x.id}:${a.line}`, league, kind: "milestone", label: `${x.player} ${a.line}+ ${x.market}`, detail: x.matchup, price: a.price, prob, l5: a.l5, l10: a.l10, sampleSize: Math.min(vals.length, 10), cushion: Math.min(...vals.slice(0, 10).map((v) => v - a.line)), ...meta, flags, context: gameContext(x.away, x.home), playerContext });
       }
     }));
   }));

@@ -29,6 +29,13 @@
       "when": 1798224109458,
       "tag": "0003_daily_parlay_pool_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798229095030,
+      "tag": "0004_parlay_tracking_snapshots",
+      "breakpoints": true
     }
   ]
 }

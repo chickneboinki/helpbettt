@@ -89,6 +89,34 @@ export type Database = {
         }
         Relationships: []
       }
+      parlay_tracking_cache: {
+        Row: {
+          cache_key: string
+          day: string
+          lease_token: string | null
+          lease_until: string | null
+          payload: Json | null
+          updated_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          cache_key: string
+          day: string
+          lease_token?: string | null
+          lease_until?: string | null
+          payload?: Json | null
+          updated_at?: string | null
+        }
+        Update: {
+          cache_key?: string
+          day?: string
+          lease_token?: string | null
+          lease_until?: string | null
+          payload?: Json | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -104,6 +132,17 @@ export type Database = {
           p_day: string
           p_league: string
           p_pool?: Json
+          p_secret: string
+          p_token?: string
+        }
+        Returns: Json
+      }
+      parlay_tracking_store: {
+        Args: {
+          p_action?: string
+          p_day: string
+          p_key: string
+          p_payload?: Json
           p_secret: string
           p_token?: string
         }
