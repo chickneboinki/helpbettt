@@ -29,6 +29,11 @@ describe('daily credit-free parlay board',()=>{
     expect(cards.length).toBeGreaterThan(0);for(const c of cards)expect(c.legs).toHaveLength(4);
     expect(generateDailyCards(pool.slice(0,2),{...DEFAULT_FILTERS,legs:4},false,true,now)).toEqual([]);
   });
+  it('uses real higher rungs to meet a payout when available',()=>{
+    const rungs=[leg(0,{price:-1600}),leg(1,{price:-1600}),leg(0,{id:'upgrade-0',price:-110}),leg(1,{id:'upgrade-1',price:-110})];
+    const cards=generateDailyCards(rungs,{...DEFAULT_FILTERS,profit:25,legs:2},false,true,now);
+    expect(cards[0]!.targetMet).toBe(true);expect(cards[0]!.payout).toBeGreaterThanOrEqual(35);
+  });
   it('labels an unavailable payout instead of inventing legs',()=>{
     const cards=generateDailyCards(pool.slice(0,2),{...DEFAULT_FILTERS,profit:1000},false,true,now);
     expect(cards).toHaveLength(1);expect(cards[0]!.targetMet).toBe(false);expect(cards[0]!.legs).toHaveLength(2);

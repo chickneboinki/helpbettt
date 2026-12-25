@@ -57,6 +57,26 @@ export function generateDailyCards(pool: DailyLeg[], filters: BoardFilters, mixe
       if (compatible(leg)) add(leg);
     }
     if (chosen.length < 2 || (filters.legs && chosen.length !== filters.legs)) continue;
+    // Upgrade only real available rungs when floors alone miss the payout target.
+    // Prefer the smallest probability cost per added payout; never override filters.
+    for (let step = 0; step < 25 && parlayPayout(filters.stake, chosen.map((l) => l.price)) < filters.stake + recipe.profit; step++) {
+      let best: { index: number; leg: DailyLeg; cost: number } | undefined;
+      for (let index = 0; index < chosen.length; index++) {
+        const old = chosen[index]!;
+        for (const candidate of ranked) {
+          if (candidate.id === old.id || decimal(candidate) <= decimal(old)) continue;
+          const others = chosen.filter((_, i) => i !== index);
+          if (others.some((l) => identity(l) === identity(candidate))) continue;
+          if (others.filter((l) => l.league === candidate.league && l.detail === candidate.detail).length >= 3) continue;
+          if (mixed && new Set([...others.map((l) => l.league), candidate.league]).size < 2) continue;
+          const gain = Math.log(decimal(candidate) / decimal(old));
+          const cost = Math.max(0, old.prob - candidate.prob) / gain + (used.get(identity(candidate)) ?? 0) * .02;
+          if (!best || cost < best.cost || (cost === best.cost && candidate.id < best.leg.id)) best = { index, leg: candidate, cost };
+        }
+      }
+      if (!best) break;
+      chosen[best.index] = best.leg;
+    }
     // Remove unnecessary legs while retaining the target and mixed-sport requirement.
     if (!filters.legs) for (const leg of [...chosen].sort((a,b) => a.prob - b.prob)) {
       const remaining = chosen.filter((l) => l !== leg);
