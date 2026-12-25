@@ -39,12 +39,37 @@ export type Database = {
         }
         Relationships: []
       }
+      parlay_ai_budget: {
+        Row: {
+          next_allowed: string
+          provider: string
+          usage_day: string
+          used: number
+        }
+        ComputedFields: never
+        Insert: {
+          next_allowed?: string
+          provider: string
+          usage_day?: string
+          used?: number
+        }
+        Update: {
+          next_allowed?: string
+          provider?: string
+          usage_day?: string
+          used?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      claim_parlay_ai: {
+        Args: { p_pause_seconds?: number; p_provider: string }
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never

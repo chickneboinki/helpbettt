@@ -33,7 +33,7 @@ use the editor.
 
 - Keep sportsbook, ESPN, weather, and odds-provider calls in `src/lib/*.server.ts` behind `scraperFetch`; browser code uses server functions so provider access and optional credentials stay server-side.
 - Keep the optional Cloudflare relay self-contained in `relay-worker/`; direct provider access is the default and relay secrets activate it only when needed.
-- The parlay builder is the credit-free rules engine in `src/lib/parlay-engine.ts`; do not add model calls unless the user asks for AI-generated output.
+- Keep the parlay rules engine authoritative: optional AI review uses server-only Lovable → OpenRouter routing, a durable fixed daily allowance, and validated real candidate IDs; fall back to the credit-free engine to prevent fabricated legs and runaway spend.
 
 - Parlay relaxation softens only historical hit-rate preferences and preserves explicit exclusions and distinct-leg safeguards; never fabricate markets to meet a requested count.
 - Live parlay prices are fair probability-derived estimates, labeled separately from sportsbook quotes; unknown score or clock data must not be treated as zero.

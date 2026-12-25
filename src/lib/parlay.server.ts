@@ -1,5 +1,6 @@
-// Builds parlay candidates from real games/props, then the credit-free engine (parlay-engine.ts) picks legs.
+// Real candidates, optional bounded AI review, and an authoritative credit-free rules engine.
 import { loadGames } from "./odds.server";
+import { aiParlaySelection } from "./parlay-ai.server";
 import { loadPlayerLog, loadProps, loadInjuries, withModel } from "./stats.server";
 import { hitRate, milestoneRate } from "./props-math";
 import { impliedProb } from "./odds-math";
@@ -40,12 +41,12 @@ async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[
       if (sp) for (const side of ["home", "away"] as const) {
         const other = side === "home" ? "away" : "home";
         const q = impliedProb(sp[side].price), r = impliedProb(sp[other].price);
-        out.push({ id: `sp:${game.id}:${side}`, league, kind: "spread", label: `${game[side].name} ${sp[side].point !== undefined && sp[side].point! > 0 ? "+" : ""}${sp[side].point ?? ""}`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: sp[side].price, prob: q / (q + r) });
+        out.push({ id: `sp:${game.id}:${side}`, league, kind: "spread", label: `${game[side].name} ${sp[side].point !== undefined && sp[side].point! > 0 ? "+" : ""}${sp[side].point ?? ""}`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: sp[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
       }
       const tot = game.lines.find((l) => l.total)?.total;
       if (tot) for (const side of ["over", "under"] as const) {
         const q = impliedProb(tot[side].price), r = impliedProb(tot[side === "over" ? "under" : "over"].price);
-        out.push({ id: `tt:${game.id}:${side}`, league, kind: "total", side: side === "over" ? "Over" : "Under", label: `${side === "over" ? "Over" : "Under"} ${tot[side].point ?? ""} total`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: tot[side].price, prob: q / (q + r) });
+        out.push({ id: `tt:${game.id}:${side}`, league, kind: "total", side: side === "over" ? "Over" : "Under", label: `${side === "over" ? "Over" : "Under"} ${tot[side].point ?? ""} total`, detail: `${game.away.abbr} @ ${game.home.abbr}`, price: tot[side].price, prob: q / (q + r), context: gameContext(game.away.name, game.home.name) });
       }
     }
     const board = await espnGames(league, day).catch(() => null);
@@ -87,7 +88,7 @@ async function candidates(leagues: LeagueId[], day: string): Promise<ContextLeg[
   return out;
 }
 
-export type ParlayResult = { legs: ParlayLeg[]; note: string; stake: number; payout: number; odds: number; chance: number; error?: string };
+export type ParlayResult = { source?: "lovable" | "openrouter" | "rules"; legs: ParlayLeg[]; note: string; stake: number; payout: number; odds: number; chance: number; error?: string };
 
 /** Live candidates: in-progress games, priced from current box stats, score and time left. */
 async function liveCandidates(leagues: LeagueId[], day: string): Promise<{ legs: ContextLeg[]; games: string[] }> {
@@ -164,7 +165,7 @@ async function liveCandidates(leagues: LeagueId[], day: string): Promise<{ legs:
   return { legs, games };
 }
 
-export async function buildParlay(leagues: LeagueId[], day: string, ask: string, stake: number, liveOnly = false): Promise<ParlayResult> {
+export async function buildParlay(leagues: LeagueId[], day: string, ask: string, stake: number, liveOnly = false, aiEnabled = false): Promise<ParlayResult> {
   const spec = parseAsk(ask, liveOnly);
   const use = spec.leagues ?? leagues;
   const target = targetOdds(ask, stake);
@@ -179,11 +180,18 @@ export async function buildParlay(leagues: LeagueId[], day: string, ask: string,
   } else pool = await candidates(use, day);
   if (pool.length === 0) return { ...empty, note: spec.live ? `No eligible live legs could be evaluated from the available score, clock and player data.${liveNote}` : "No open games or props for those sports on this day." };
   const selection = selectLegs(pool, spec, target);
-  const picked = selection.legs;
+  let picked = selection.legs;
+  let source: "lovable" | "openrouter" | "rules" = "rules";
   if (picked.length === 0) return { ...empty, note: `No distinct available bets fit your league and market exclusions, even after softening hit-rate preferences. No bets were invented.${selection.note}${liveNote}` };
+  if (aiEnabled) {
+    const reviewed = await aiParlaySelection(pool, selection.spec, target, picked, ask, day).catch(() => ({ legs: picked, source: "rules" as const }));
+    picked = reviewed.legs;
+    source = reviewed.source;
+  }
+  const sourceNote = aiEnabled ? ` ${source === "lovable" ? "Lovable AI reviewed the available data." : source === "openrouter" ? "OpenRouter reviewed the same available data." : "Free rules backup used: AI unavailable, limited, or output failed validation."}` : " Free rules mode.";
   const legs: ParlayLeg[] = picked.map((c) => ({ id: c.id, league: c.league, kind: c.kind, label: c.label, detail: c.detail, price: c.price, prob: c.prob, l5: c.l5 ?? null, l10: c.l10 ?? null }));
   const prices = legs.map((l) => l.price);
-  return { legs, note: explain(selection.spec, picked, target) + (selection.note ? ` ${selection.note}` : "") + liveNote, stake, payout: parlayPayout(stake, prices), odds: parlayAmerican(prices), chance: parlayChance(legs.map((l) => l.prob)) };
+  return { source, legs, note: explain(selection.spec, picked, target) + (selection.note ? ` ${selection.note}` : "") + liveNote + sourceNote, stake, payout: parlayPayout(stake, prices), odds: parlayAmerican(prices), chance: parlayChance(legs.map((l) => l.prob)) };
 }
 
 /** Target American odds from asks like "bet 10 win 100", "+1000" or "pays $150". Null when none. */

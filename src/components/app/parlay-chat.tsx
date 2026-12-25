@@ -18,11 +18,12 @@ export function ParlayChat() {
   const [leagues, setLeagues] = useState<LeagueId[]>(["nba", "nfl"]);
   const [ask, setAsk] = useState("");
   const [liveOnly, setLiveOnly] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState(true);
   const [stake, setStake] = useState(10);
   const [chat, setChat] = useState<{ ask: string; res: ParlayResult }[]>([]);
   const fn = useServerFn(makeParlay);
-  const m = useMutation({ mutationFn: (v: { ask: string; leagues: LeagueId[]; day: string; stake: number; liveOnly: boolean }) => fn({ data: v }), onSuccess: (res, v) => setChat((c) => [...c, { ask: v.ask, res }]) });
-  const send = (text: string) => { const t = text.trim(); if (!t || m.isPending || leagues.length === 0) return; setAsk(""); m.mutate({ leagues, day, ask: t, stake, liveOnly }); };
+  const m = useMutation({ mutationFn: (v: { ask: string; leagues: LeagueId[]; day: string; stake: number; liveOnly: boolean; aiEnabled: boolean }) => fn({ data: v }), onSuccess: (res, v) => setChat((c) => [...c, { ask: v.ask, res }]) });
+  const send = (text: string) => { const t = text.trim(); if (!t || m.isPending || leagues.length === 0) return; setAsk(""); m.mutate({ leagues, day, ask: t, stake, liveOnly, aiEnabled }); };
   const toggle = (l: LeagueId) => setLeagues((x) => (x.includes(l) ? x.filter((y) => y !== l) : [...x, l]));
   const chip = (on: boolean) => `shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${on ? "border-primary bg-primary text-primary-foreground" : ""}`;
   return (
@@ -32,6 +33,8 @@ export function ParlayChat() {
         <div className="fixed inset-x-2 bottom-20 z-50 flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[26rem] md:bottom-6">
           <div className="flex items-center justify-between border-b px-4 py-3"><p className="flex items-center gap-2 font-display font-black"><Sparkles className="size-4 text-primary" />Parlay AI</p><button onClick={() => setOpen(false)} aria-label="Close parlay builder"><X className="size-4" /></button></div>
           <div className="space-y-2 border-b px-4 py-3">
+            <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={aiEnabled} onChange={(e) => setAiEnabled(e.target.checked)} />Use AI review</label>
+            <p className="text-xs text-muted-foreground">{aiEnabled ? "Lovable AI → OpenRouter → free backup. Maximum 8 calls per provider daily across this app; short responses, no automatic retries." : "Free rules mode — no AI credits used."}</p>
             <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={liveOnly} onChange={(e) => setLiveOnly(e.target.checked)} />Live games only</label>
             {liveOnly && <p className="text-xs text-muted-foreground">Live chances use current scores, clocks and player stats. Prices are fair estimates, not live sportsbook quotes; confirm before betting.</p>}
             <DayPicker value={day} onChange={setDay} />
@@ -45,6 +48,7 @@ export function ParlayChat() {
                 <p className="ml-auto w-fit max-w-[85%] rounded-2xl bg-primary px-3 py-2 text-sm text-primary-foreground">{a}</p>
                 {res.error ? <p className="text-sm text-destructive">{res.error}</p> : (
                   <div className="rounded-xl border bg-card p-3">
+                    {res.source && <p className="mb-2 text-xs font-bold text-primary">{res.source === "lovable" ? "Lovable AI" : res.source === "openrouter" ? "OpenRouter AI" : "Free rules engine"}</p>}
                     {res.note && <p className="mb-2 text-sm">{res.note}</p>}
                     {res.legs.length > 0 && <>
                       <ul className="space-y-1.5">{res.legs.map((l) => <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 text-sm"><span className="min-w-0"><span className="block truncate font-bold">{l.label}</span><span className="text-xs text-muted-foreground">{l.league.toUpperCase()} · {l.detail}{l.kind === "prop" || l.kind === "milestone" ? ` · L5 ${l.l5 ?? "–"}% · L10 ${l.l10 ?? "–"}%` : ""}</span></span><span className="font-bold">{formatAmerican(l.price)}</span></li>)}</ul>

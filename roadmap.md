@@ -1,7 +1,8 @@
 # Current work
 
-- [x] Correct conversational parsing and preserve allowed game lines.
-- [x] Keep real milestone rungs available and soften hit-rate preferences with clear notes.
-- [x] Correct live probability/estimated price handling.
-- [x] Run 22 targeted parlay tests and confirm the reported prompt returns six NBA legs in the running app.
-- [x] Confirm the platform check and save changes.
+- [x] Connect Lovable AI → OpenRouter → deterministic backup with shared real context.
+- [x] Bound AI usage and validate every suggested leg.
+- [x] Run focused fallback tests and check the parlay screen.
+- [x] Confirm checks and save changes.
+
+Verification: 31 targeted parlay tests passed; running chat controls checked; durable budget rejects invalid providers. No paid inference was run during setup.
