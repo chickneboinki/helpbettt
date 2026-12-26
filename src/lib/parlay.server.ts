@@ -17,7 +17,8 @@ export type ContextLeg = ParlayLeg & EngineLeg & { context?: string; playerConte
 import { espnGames } from "./odds.server";
 import { matchingGame, boxStat } from "./live-props";
 import { loadBoxValues } from "./live.server";
-import { parseAsk, explain, remainingShare, liveStatChance, liveOverChance, liveWinChance, fairPrice, type EngineLeg } from "./parlay-engine";
+import { parseAsk, targetOdds, explain, remainingShare, liveStatChance, liveOverChance, liveWinChance, fairPrice, type EngineLeg } from "./parlay-engine";
+export { targetOdds } from "./parlay-engine";
 
 export async function candidates(leagues: LeagueId[], day: string, daily = false): Promise<ContextLeg[]> {
   const out: ContextLeg[] = [];
@@ -201,15 +202,3 @@ export async function buildParlay(leagues: LeagueId[], day: string, ask: string,
   const diversityNote = recentIds.length || recentPlayers.length ? overlap ? ` ${overlap} selections reuse recent players/bets to preserve requested picks, count, history or payout; slips share risk.` : ' Different players/bets from your recent chat slips selected.' : '';
   return { source, legs, note: explain(selection.spec, picked, target) + (selection.note ? ` ${selection.note}` : "") + liveNote + sourceNote + diversityNote, stake, payout: parlayPayout(stake, prices), odds: parlayAmerican(prices), chance: parlayChance(legs.map((l) => l.prob)) };
 }
-
-/** Target American odds from asks like "bet 10 win 100", "+1000" or "pays $150". Null when none. */
-export function targetOdds(ask: string, stake: number): number | null {
-  const plus = /\+\s?(\d{3,5})\b/.exec(ask);
-  if (plus && !/win\s*\+?\s*(of\s*)?\$?\d/i.test(ask)) return Number(plus[1]);
-  const win = /win\s*\+?\s*(?:of\s*)?\$?(\d+)/i.exec(ask);
-  if (win && stake > 0) return Math.round((Number(win[1]) / stake) * 100);
-  const pays = /pays?\s*\$?(\d+)/i.exec(ask);
-  if (pays && stake > 0 && Number(pays[1]) > stake) return Math.round(((Number(pays[1]) - stake) / stake) * 100);
-  return null;
-}
-

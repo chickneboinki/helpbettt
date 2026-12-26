@@ -48,7 +48,7 @@ export function validateAiLegs<T extends EngineLeg>(text: string, pool: T[], spe
     if (checked.length !== suggested.length || checked.length !== baseline.length) return null;
     if (spec.required.some((kind) => !checked.some((leg) => leg.kind === kind))) return null;
     const decimal = (legs: T[]) => legs.reduce((total, leg) => total * (leg.price > 0 ? 1 + leg.price / 100 : 1 + 100 / -leg.price), 1);
-    if (target && decimal(baseline) >= 1 + target / 100 && decimal(checked) < 1 + target / 100) return null;
+    if (target && decimal(checked) < Math.min(decimal(baseline), 1 + target / 100)) return null;
     return checked;
   } catch { return null; }
 }

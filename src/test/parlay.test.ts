@@ -15,12 +15,17 @@ describe("parlay math", () => {
 
 import { buildParlay, targetOdds } from "@/lib/parlay.server";
 describe("targetOdds", () => {
+  it.each(['make the payout 250', 'payout $250', '$250 payout', 'payout of 250', 'payout: 250'])('reads %s as $250 total, not profit', ask => expect(targetOdds(ask, 10)).toBe(2400));
+  it.each(['5000+ odds', '5,000+ odds', '+5000 odds', 'odds 5000', '5000 odds'])('reads %s as +5000', ask => expect(targetOdds(ask, 10)).toBe(5000));
+  it('keeps profit separate from total payout', () => expect(targetOdds('bet 10 win 250', 10)).toBe(2500));
+  it('keeps win +250 as profit rather than explicit odds', () => expect(targetOdds('bet 10 win +250',10)).toBe(2500));
+  it('does not turn an odds request into a milestones-only filter', () => expect([...parseAsk('NBA 5000+ odds').kinds]).toContain('moneyline'));
   it("reads 'bet 10 win +of 100' as +1000", () => expect(targetOdds("bet 10 win +of 100", 10)).toBe(1000));
   it("reads explicit +1500", () => expect(targetOdds("8 legs at +1500", 10)).toBe(1500));
   it("is null without a target", () => expect(targetOdds("safe 6 leg parlay", 10)).toBeNull());
 });
 
-import { fairPrice, fits, liveOverChance, liveStatChance, liveWinChance, parseAsk, remainingShare, selectLegs, type EngineLeg } from "@/lib/parlay-engine";
+import { explain, fairPrice, fits, liveOverChance, liveStatChance, liveWinChance, parseAsk, remainingShare, selectLegs, type EngineLeg } from "@/lib/parlay-engine";
 import { impliedProb } from "@/lib/odds-math";
 
 const feeds = vi.hoisted(() => ({ games: vi.fn(), props: vi.fn(), board: vi.fn(), logs: vi.fn(), box: vi.fn() }));
@@ -32,6 +37,31 @@ vi.mock("@/lib/live.server", () => ({ loadBoxValues: feeds.box }));
 const leg = (i: number, overrides: Partial<EngineLeg> = {}): EngineLeg => ({ id: `leg${i}`, league: "nba", kind: "milestone", label: `Player ${i} 10+ points`, player: `Player ${i}`, market: "point", detail: `Game ${i}`, price: -300, prob: 0.75, l5: 60, ...overrides });
 
 describe("credit-free prompt rules", () => {
+  it('reaches +5000 without a requested count by upgrading compatible real rungs', () => {
+    const available = Array.from({length: 4}, (_, i) => [leg(i, {price: -1600, l5:100}), leg(i + 10, {player: `Player ${i}`, detail: `Game ${i}`, price: 200, prob:0.7, l5:100})]).flat();
+    const spec = parseAsk('NBA milestones only 5000+ odds 100% L5');
+    const result = selectLegs(available, spec, 5000);
+    expect(parlayPayout(10, result.legs.map(l=>l.price))).toBeGreaterThanOrEqual(510);
+    expect(new Set(result.legs.map(l=>l.player)).size).toBe(result.legs.length);
+    expect(result.legs.every(l=>l.l5===100)).toBe(true);
+  });
+  it('keeps an exact requested count when reaching a payout target', () => {
+    const available = Array.from({length: 3}, (_,i)=>[leg(i,{price:-1600}),leg(i+10,{player:`Player ${i}`,detail:`Game ${i}`,price:200,prob:0.7})]).flat();
+    const result = selectLegs(available,parseAsk('3 legs NBA milestones payout 250'),2400);
+    expect(result.legs).toHaveLength(3);
+    expect(parlayPayout(10,result.legs.map(l=>l.price))).toBeGreaterThanOrEqual(250);
+  });
+  it('checks every replacement instead of stopping at an irreplaceable shortest leg',()=>{
+    const available=[leg(0,{price:-2000}),leg(1,{price:-1000}),leg(2,{price:300,player:'Player 1',detail:'Game 1'})];
+    const result=selectLegs(available,parseAsk('2 legs NBA milestones'),300);
+    expect(parlayPayout(10,result.legs.map(l=>l.price))).toBeGreaterThanOrEqual(40);
+  });
+  it('labels an unreachable target without inventing bets or violating exclusions',()=>{
+    const spec=parseAsk('NBA milestones only no Alice 5000+ odds');
+    const result=selectLegs([leg(0),leg(1,{label:'Alice 10+ points',price:10000}),leg(2,{league:'nfl',price:10000})],spec,5000);
+    expect(result.legs.map(l=>l.id)).toEqual(['leg0']);
+    expect(explain(spec,result.legs,5000)).toContain('Target not reached');
+  });
   it("reads the reported prompt as six NBA milestones plus spreads, not moneylines or over/unders", () => {
     const spec = parseAsk("All NBA, no over or under, milestones, game lines for sure, 6 legs No moneylines");
     expect(spec.leagues).toEqual(["nba"]);
@@ -104,6 +134,12 @@ beforeEach(() => {
 });
 
 describe("candidate integration without provider requests", () => {
+  it('honors payout 250 through the chat server selection path',async()=>{
+    feeds.props.mockResolvedValue({props:Array.from({length:3},(_,i)=>({...prop(),id:`p${i}`,player:`Example Player ${i}`,matchup:`Game ${i}`,alts:[{line:10,price:-1600},{line:20,price:200}]}))});
+    const result=await buildParlay(['nba'],'2099-01-01','NBA milestones only payout 250',10);
+    expect(result.payout).toBeGreaterThanOrEqual(250);
+    expect(result.note).toContain('target reached');
+  });
   it("keeps spreads even when the game has no moneyline prices", async () => {
     const result = await buildParlay(["nba"], "2099-01-01", "NBA game lines no moneylines 1 leg", 10);
     expect(result.legs).toHaveLength(1);

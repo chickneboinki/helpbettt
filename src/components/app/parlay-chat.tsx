@@ -9,6 +9,7 @@ import { todayISO } from "@/lib/dates";
 import { LEAGUES, type LeagueId } from "@/lib/sports";
 import { DayPicker } from "./ui";
 import { ParlayShareActions } from "./parlay-share-actions";
+import { targetOdds } from "@/lib/parlay-engine";
 
 const IDEAS = ["NFL milestones only, 85%+ hit last 5", "6 moneylines with a high chance of winning", "10-leg mix, props that hit 100% last 10"];
 
@@ -26,6 +27,7 @@ export function ParlayChat() {
   const send = (text: string) => { const t = text.trim(); if (!t || m.isPending || leagues.length === 0) return; setAsk(""); const recent = chat.slice(-5).flatMap((c) => c.res.legs); m.mutate({ leagues, day, ask: t, stake, liveOnly, aiEnabled, recentIds: [...new Set(recent.map((l) => l.id))].slice(0,125), recentPlayers: [...new Set(recent.flatMap((l) => l.player ? [l.player] : []))].slice(0,125) }); };
   const toggle = (l: LeagueId) => setLeagues((x) => (x.includes(l) ? x.filter((y) => y !== l) : [...x, l]));
   const chip = (on: boolean) => `shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${on ? "border-primary bg-primary text-primary-foreground" : ""}`;
+  const draftTarget = targetOdds(ask, stake);
   return (
     <>
       {!open && <button onClick={() => setOpen(true)} aria-label="Open parlay builder" className="fixed bottom-24 right-4 z-50 flex items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-black text-primary-foreground shadow-lg md:bottom-6"><Sparkles className="size-4" />Parlay AI</button>}
@@ -50,6 +52,7 @@ export function ParlayChat() {
                 {res.error ? <p className="text-sm text-destructive">{res.error}</p> : (
                   <div className="rounded-xl border bg-card p-3">
                     {res.source && <p className="mb-2 text-xs font-bold text-primary">{res.source === "lovable" ? "Lovable AI" : res.source === "openrouter" ? "OpenRouter AI" : "Free rules engine"}</p>}
+                    {targetOdds(a, res.stake) !== null && <p className="mb-2 rounded-lg border p-2 text-xs font-bold" role="status">{res.payout >= res.stake * (1 + targetOdds(a, res.stake)! / 100) ? "Target reached" : "Target not reached — alternative only"} · Requested {formatAmerican(targetOdds(a, res.stake)!)} · ${ (res.stake * (1 + targetOdds(a, res.stake)! / 100)).toFixed(2)} total payout</p>}
                     {res.note && <p className="mb-2 text-sm">{res.note}</p>}
                     {res.legs.length > 0 && <>
                       <ul className="space-y-1.5">{res.legs.map((l) => <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 text-sm"><span className="min-w-0"><span className="block truncate font-bold">{l.label}</span><span className="text-xs text-muted-foreground">{l.league.toUpperCase()} · {l.detail}{l.kind === "prop" || l.kind === "milestone" ? ` · L5 ${l.l5 ?? "–"}% · L10 ${l.l10 ?? "–"}%` : ""}</span></span><span className="font-bold">{formatAmerican(l.price)}</span></li>)}</ul>
@@ -64,6 +67,7 @@ export function ParlayChat() {
             {m.isPending && <p className="text-sm font-bold text-muted-foreground">Building your parlay…</p>}
             {m.isError && <p className="text-sm text-destructive">Couldn't build that parlay. Try again.</p>}
           </div>
+          {draftTarget !== null && <p className="border-t px-3 pt-2 text-xs font-bold" role="status">Requested target: {formatAmerican(draftTarget)} · ${(stake * (1 + draftTarget / 100)).toFixed(2)} total payout (includes your ${stake} bet)</p>}
           <form onSubmit={(e) => { e.preventDefault(); send(ask); }} className="flex gap-2 border-t p-3">
             <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={leagues.length ? "Make me a parlay…" : "Pick at least one sport"} className="min-w-0 flex-1 rounded-full border bg-card px-4 py-2 text-sm outline-hidden" />
             <button type="submit" disabled={m.isPending || !ask.trim() || leagues.length === 0} aria-label="Send" className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"><Send className="size-4" /></button>

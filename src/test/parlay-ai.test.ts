@@ -7,6 +7,10 @@ const baseline = [leg("a"), leg("b")];
 const pool = [...baseline, leg("c")];
 const answer = JSON.stringify({ ids: ["a", "c"] });
 describe("bounded parlay AI fallback", () => {
+  it('rejects an AI review that worsens an already-unreachable target',()=>{
+    const short=leg('short',{price:-2000});
+    expect(validateAiLegs('{"ids":["a","short"]}',[...pool,short],spec,5000,baseline)).toBeNull();
+  });
   it('avoids recent players across alternate markets for both AI providers and backup', async()=>{
     const available=[...baseline,leg('a-rebounds',{player:'a',market:'rebounds'}),leg('c'),leg('d')];
     const diversified=diversifyParlay(available,spec,null,['a','b'],['A','b']);

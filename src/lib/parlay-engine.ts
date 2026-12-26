@@ -33,6 +33,24 @@ const MARKET_WORDS: [RegExp, string][] = [
 ];
 const NUM_WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
 
+/** Payout includes stake; "win" means profit. Explicit odds take precedence. */
+export function targetOdds(ask: string, stake: number): number | null {
+  const text = ask.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, '$1');
+  const amount = '(\\d+(?:\\.\\d+)?)';
+  const plus = /\+\s*(\d{3,})\b/.exec(text);
+  const explicit = (plus && !/\bwin\s*$/.test(text.slice(0, plus.index)) ? plus : null) ??
+    /\b(\d{3,})\s*\+\s*(?:odds|odd\b)/.exec(text) ??
+    /\bodds?\s*(?:of|at|:|=|is|to)?\s*\+?\s*(\d{3,})\b/.exec(text) ??
+    /\b(\d{3,})\s*\+?\s*odds?\b/.exec(text);
+  if (explicit) return Number(explicit[1]);
+  if (stake <= 0) return null;
+  const win = new RegExp('\\bwin\\s*\\+?\\s*(?:of\\s*)?\\$?' + amount).exec(text);
+  if (win) return Math.round(Number(win[1]) / stake * 100);
+  const payout = new RegExp('\\b(?:payout|pays?|total return)\\s*(?:(?:of|to|at|is|:|=)\\s*)?\\$?' + amount).exec(text) ??
+    new RegExp('\\$?' + amount + '\\s*\\+?\\s*(?:payout|total return)\\b').exec(text);
+  return payout && Number(payout[1]) > stake ? Math.round((Number(payout[1]) - stake) / stake * 100) : null;
+}
+
 export function parseAsk(ask: string, live = false): AskSpec {
   const a = ask.toLowerCase().replace(/[’']/g, "");
   const leagues = LEAGUE_WORDS.filter(([r]) => r.test(a)).map(([, l]) => l);
@@ -44,7 +62,8 @@ export function parseAsk(ask: string, live = false): AskSpec {
   const moneylinesWanted = /money ?lines?|\bmls?\b|to win|winners?/.test(a) && !noMl;
   const spreadsWanted = /spreads?|\bats\b/.test(a) && !/no spreads?/.test(a);
   const totalsWanted = /(game )?totals?|(over|under)s? on (the )?game|team totals?/.test(a) && !/no totals?/.test(a);
-  const msWanted = /milestones?|alts?\b|\d+\+/.test(a) && !noMs;
+  const marketText = a.replace(/\b[\d,]+\s*\+?\s*odds?\b|\bodds?\s*(?:of|at)?\s*\+?[\d,]+/g, '');
+  const msWanted = /milestones?|alts?\b|\d+\+/.test(marketText) && !noMs;
   const propsWanted = /player props?|\bprops?\b/.test(a);
   const onlyMs = /only milestones?|milestones? only|all milestones?|just milestones?/.test(a) || (msWanted && noOU && !gameLines && !spreadsWanted && !totalsWanted);
 
@@ -135,15 +154,33 @@ export function pickLegs(pool: EngineLeg[], s: AskSpec, target: number | null): 
     if (!s.legs && (goal ? total() >= goal : out.length >= 4)) break;
     if (ok(c)) take(c);
   }
-  // Exact leg count plus a target: swap the shortest-priced legs for longer ones of near-equal chance until odds reach the target.
-  if (s.legs && goal) {
+  // Every target gets real, compatible upgrades, even without an explicit leg count.
+  if (goal) {
     for (let i = 0; i < 40 && total() < goal; i++) {
-      const weakest = [...out].filter((c) => !s.required.includes(c.kind) || out.filter((o) => o.kind === c.kind).length > 1).sort((a, b) => dec(a.price) - dec(b.price))[0];
-      if (!weakest) break;
-      out.splice(out.indexOf(weakest), 1); used.delete(groupOf(weakest)); perGame.set(weakest.detail, (perGame.get(weakest.detail) ?? 1) - 1);
-      const sub = ranked.find((c) => ok(c) && dec(c.price) > dec(weakest.price) && c !== weakest);
-      if (!sub) { take(weakest); break; }
-      take(sub);
+      let best: { old: EngineLeg; next: EngineLeg; cost: number } | null = null;
+      for (const old of out) {
+        for (const next of ranked) {
+          if (out.includes(next) || dec(next.price) <= dec(old.price)) continue;
+          if (s.required.includes(old.kind) && out.filter(c => c.kind === old.kind).length === 1 && next.kind !== old.kind) continue;
+          if (s.names.some(n => `${old.label} ${old.detail}`.toLowerCase().includes(n)) && !s.names.every(n => !`${old.label} ${old.detail}`.toLowerCase().includes(n) || `${next.label} ${next.detail}`.toLowerCase().includes(n))) continue;
+          if (used.has(groupOf(next)) && groupOf(next) !== groupOf(old)) continue;
+          if ((perGame.get(next.detail) ?? 0) - (next.detail === old.detail ? 1 : 0) >= (s.legs && s.legs > 6 ? 4 : 3)) continue;
+          const gain = Math.log(dec(next.price) / dec(old.price));
+          const cost = Math.max(0, score(old, s) - score(next, s)) / gain;
+          if (!best || cost < best.cost) best = { old, next, cost };
+        }
+      }
+      if (!best) break;
+      out.splice(out.indexOf(best.old), 1); used.delete(groupOf(best.old));
+      perGame.set(best.old.detail, (perGame.get(best.old.detail) ?? 1) - 1);
+      take(best.next);
+    }
+    // Without a requested count, drop unnecessary risk once the target is reached.
+    if (!s.legs) for (const old of [...out].sort((a, b) => a.prob - b.prob)) {
+      if (out.length <= 2 || total() / dec(old.price) < goal) continue;
+      if (s.required.includes(old.kind) && out.filter(c => c.kind === old.kind).length === 1) continue;
+      if (s.names.some(n => `${old.label} ${old.detail}`.toLowerCase().includes(n))) continue;
+      out.splice(out.indexOf(old), 1);
     }
   }
   return out;
@@ -228,6 +265,11 @@ export function explain(s: AskSpec, legs: EngineLeg[], target: number | null): s
   if (avgL5.length) parts.push(`Player legs average ${Math.round(avgL5.reduce((t, l) => t + (l.l5 ?? 0), 0) / avgL5.length)}% over the last 5 games, ranked by hit chance from real ESPN logs and FanDuel prices.`);
   if (legs.some((l) => l.kind === "moneyline")) parts.push("Moneylines are the strongest favorites by model and market win chance.");
   if (s.legs && legs.length < s.legs) parts.push(`Only ${legs.length} legs met every rule.`);
+  if (target) {
+    const decimal = legs.reduce((n, leg) => n * dec(leg.price), 1);
+    if (decimal < 1 + target / 100) parts.push(`Target not reached: requested +${target}, available slip ${decimal >= 2 ? '+' + Math.round((decimal - 1) * 100) : Math.round(-100 / (decimal - 1))}. Available compatible bets could not reach your target within the selection limits; this is an alternative, not a match.`);
+    else parts.push('Requested odds target reached using available prices; sportsbook same-game pricing may differ.');
+  }
   if (legs.some((l) => l.flags?.includes("no-log"))) parts.push("Some milestones use sportsbook-implied chance because recent player logs are unavailable; no historical hit rate is claimed.");
   if (legs.some((l) => l.flags?.includes("questionable"))) parts.push("A questionable player is included; check status before betting.");
   parts.push("Chances are estimates, not guarantees.");
